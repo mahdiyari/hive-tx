@@ -19,7 +19,7 @@ NAV = [
     ("Configuration", "config.html", "config"),
     ("Utilities", "utils.html", "utils"),
     ("Environments", "environments.html", "environments"),
-    ("Migration from v6", "migrate.html", "migrate"),
+    ("Migration", "migrate.html", "migrate"),
     ("API reference", "reference.html", "reference"),
 ]
 
@@ -129,7 +129,7 @@ PAGES["index"] = (
     "hive-tx is a lightweight TypeScript SDK for the Hive blockchain. It builds, signs, and broadcasts transactions, calls Hive APIs, and streams the chain.",
     """
 <div class="cards">
-  <a class="card" href="install.html"><h3>Install</h3><p>Node.js 20+, browsers, workers, and serverless runtimes.</p></a>
+  <a class="card" href="install.html"><h3>Install</h3><p>Node.js 22+, browsers, workers, and serverless runtimes.</p></a>
   <a class="card" href="start.html"><h3>Quick start</h3><p>Sign and broadcast your first vote.</p></a>
   <a class="card" href="examples.html"><h3>Examples</h3><p>Transfers, comments, memos, RPC, keys, and more.</p></a>
   <a class="card" href="reference.html"><h3>API reference</h3><p>Every export and its signature.</p></a>
@@ -148,7 +148,7 @@ PAGES["index"] = (
 <p>It runs in Node.js, browsers, workers, and serverless runtimes. The package ships ESM and CommonJS builds and has no runtime dependencies: the crypto code is bundled.</p>
 <h2>Requirements</h2>
 <ul>
-  <li>Node.js 20 or later, or a browser with ES2024 and <code>fetch</code>.</li>
+  <li>Node.js 22 or later, or a browser with ES2024 and <code>fetch</code>.</li>
   <li>A Hive account and the right private key for each operation.</li>
 </ul>
 <h2>Where to go next</h2>
@@ -168,7 +168,7 @@ PAGES["install"] = (
     "Add hive-tx to a Node.js project, or load the ESM file in a browser.",
     """
 <h2>Node.js</h2>
-<p>Node.js 20 or later is required.</p>
+<p>Node.js 22 or later is required.</p>
 <pre><code>npm install hive-tx</code></pre>
 <p>pnpm and yarn work too.</p>
 <h2>Import</h2>
@@ -180,7 +180,7 @@ PAGES["install"] = (
 <p>Load the ESM build from a CDN:</p>
 <pre><code>&lt;script type="module"&gt;
   import { Transaction, PrivateKey } from
-    'https://cdn.jsdelivr.net/npm/hive-tx@7/dist/index.mjs'
+    'https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs'
 &lt;/script&gt;</code></pre>
 <h2>Package contents</h2>
 <table>
@@ -440,7 +440,7 @@ await tx.broadcast()</code></pre>
 <h2>Browser</h2>
 <pre><code>&lt;script type="module"&gt;
   import { PrivateKey } from
-    'https://cdn.jsdelivr.net/npm/hive-tx@7/dist/index.mjs'
+    'https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs'
   const pub = PrivateKey.fromLogin('alice', 'x', 'posting').createPublic()
   console.log(pub.toString())
 &lt;/script&gt;</code></pre>
@@ -960,7 +960,7 @@ PAGES["environments"] = (
 </ul>
 <p>Use 7.2.1 or later with CommonJS: the 7.2.0 CommonJS build is broken.</p>
 <h2>Node.js</h2>
-<p>Node.js 20 or later. The library uses the built-in <code>fetch</code> and <code>AbortSignal.timeout</code>.</p>
+<p>Node.js 22 or later. The library uses the built-in <code>fetch</code> and <code>AbortSignal.timeout</code>.</p>
 <h2>Browser and CDN</h2>
 <p>Load <code>dist/index.mjs</code>. It is a single file with the crypto code inside, so there are no extra chunks to fetch.</p>
 <h2>Serverless</h2>
@@ -980,10 +980,22 @@ test('derives a posting key', () => {
 
 PAGES["migrate"] = (
     "migrate",
-    "Migration from v6",
+    "Migration",
     "Reference",
-    "Version 7 is a TypeScript rewrite. Some names and units changed.",
+    "Version 8 refuses wrong input and reports broadcast outcomes precisely. Version 7 is a TypeScript rewrite.",
     """
+<h2>From v7 to v8</h2>
+<p>Valid calls and signed bytes are the same. These now behave differently:</p>
+<ul>
+  <li><strong>Node.js:</strong> version 22 or later is required.</li>
+  <li><strong>Broadcast:</strong> if a node may have accepted the transaction, <code>broadcast</code> throws an <code>Error</code> that says the outcome is unknown, not an <code>RPCError</code>. Sending the same transaction from a second object throws the chain's duplicate error. See <a href="transactions.html">Transactions</a>.</li>
+  <li><strong>Signing:</strong> missing fields, numbers out of range, amounts without exact decimals, and control characters throw. <code>addOperation</code> throws after <code>sign</code>.</li>
+  <li><strong>Keys:</strong> <code>sign</code> and <code>verify</code> throw unless they get a 32-byte hash. <code>JSON.stringify</code> of a <code>PrivateKey</code> is masked; store <code>toString()</code>.</li>
+  <li><strong>REST:</strong> <code>callREST</code> throws on every HTTP error instead of returning its body.</li>
+  <li><strong>Conversions:</strong> <code>hiveToHbd</code> and the others throw if the amount is in another currency.</li>
+  <li><strong>Types:</strong> <code>key</code> is required in <code>WitnessProps</code>, <code>custom.data</code> is a hex string, and operations from streams are <code>ChainOperation</code>, with string amounts, keys, and dates.</li>
+</ul>
+<h2>From v6 to v7</h2>
 <table>
   <thead><tr><th>v6</th><th>v7</th></tr></thead>
   <tbody>

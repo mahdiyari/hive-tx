@@ -22,7 +22,7 @@ Lightweight TypeScript SDK for the Hive blockchain. No runtime dependencies. Wor
 
 ## Install
 
-Node.js 20 or later. ESM and CommonJS builds are included.
+Node.js 22 or later. ESM and CommonJS builds are included.
 
 ```bash
 npm install hive-tx
@@ -51,7 +51,7 @@ for await (const { block, op } of streamOperations()) {
 
 ```html
 <script type="module">
-  import { Transaction, PrivateKey } from 'https://cdn.jsdelivr.net/npm/hive-tx@7/dist/index.mjs'
+  import { Transaction, PrivateKey } from 'https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs'
 </script>
 ```
 
