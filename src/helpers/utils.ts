@@ -252,7 +252,9 @@ export const buildWitnessSetProperties = (
     owner,
     props: []
   }
-  for (const key of Object.keys(props)) {
+  for (const [key, value] of Object.entries(props)) {
+    // Not set, so the witness keeps its current value
+    if (value === undefined) continue
     let type
     switch (key) {
       case 'key':
@@ -279,7 +281,7 @@ export const buildWitnessSetProperties = (
       default:
         throw new Error(`Unknown witness prop: ${key}`)
     }
-    data.props.push([key, serialize(type, props[key])])
+    data.props.push([key, serialize(type, value)])
   }
   data.props.sort((a, b) => a[0].localeCompare(b[0]))
   return ['witness_set_properties', data]

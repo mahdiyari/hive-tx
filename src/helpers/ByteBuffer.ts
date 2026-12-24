@@ -20,7 +20,6 @@ export class ByteBuffer {
   buffer: ArrayBufferLike
   view: DataView
   offset: number
-  markedOffset: number
   limit: number
   littleEndian: boolean
 
@@ -31,109 +30,8 @@ export class ByteBuffer {
     this.buffer = capacity === 0 ? EMPTY_BUFFER : new ArrayBuffer(capacity)
     this.view = capacity === 0 ? new DataView(EMPTY_BUFFER) : new DataView(this.buffer)
     this.offset = 0
-    this.markedOffset = -1
     this.limit = capacity
     this.littleEndian = littleEndian
-  }
-
-  static allocate(capacity?: number, littleEndian?: boolean): ByteBuffer {
-    return new ByteBuffer(capacity, littleEndian)
-  }
-
-  static concat(
-    buffers: Array<ByteBuffer | ArrayBuffer | Uint8Array | number[]>,
-    littleEndian?: boolean
-  ): ByteBuffer {
-    let capacity = 0
-    for (let i = 0; i < buffers.length; ++i) {
-      const buf = buffers[i]
-      if (buf instanceof ByteBuffer) {
-        capacity += buf.limit - buf.offset
-      } else if (buf instanceof Uint8Array) {
-        capacity += buf.length
-      } else if (buf instanceof ArrayBuffer) {
-        capacity += buf.byteLength
-      } else if (Array.isArray(buf)) {
-        capacity += buf.length
-      } else {
-        throw TypeError('Illegal buffer')
-      }
-    }
-
-    if (capacity === 0) {
-      return new ByteBuffer(0, littleEndian)
-    }
-
-    const bb = new ByteBuffer(capacity, littleEndian)
-    const view = new Uint8Array(bb.buffer)
-    let offset = 0
-
-    for (let i = 0; i < buffers.length; ++i) {
-      let buf = buffers[i]
-      if (buf instanceof ByteBuffer) {
-        view.set(new Uint8Array(buf.buffer, buf.offset, buf.limit - buf.offset), offset)
-        offset += buf.limit - buf.offset
-      } else if (buf instanceof Uint8Array) {
-        view.set(buf, offset)
-        offset += buf.length
-      } else if (buf instanceof ArrayBuffer) {
-        view.set(new Uint8Array(buf), offset)
-        offset += buf.byteLength
-      } else {
-        // Array
-        view.set(buf as number[], offset)
-        offset += (buf as number[]).length
-      }
-    }
-
-    bb.limit = bb.offset = offset
-    bb.offset = 0
-    return bb
-  }
-
-  static wrap(
-    buffer: ByteBuffer | ArrayBuffer | Uint8Array | number[],
-    littleEndian?: boolean
-  ): ByteBuffer {
-    if (buffer instanceof ByteBuffer) {
-      const bb = buffer.clone()
-      bb.markedOffset = -1
-      return bb
-    }
-
-    let bb: ByteBuffer
-    if (buffer instanceof Uint8Array) {
-      bb = new ByteBuffer(0, littleEndian)
-      if (buffer.length > 0) {
-        bb.buffer = buffer.buffer
-        bb.offset = buffer.byteOffset
-        bb.limit = buffer.byteOffset + buffer.byteLength
-        bb.view = new DataView(buffer.buffer)
-      }
-    } else if (buffer instanceof ArrayBuffer) {
-      bb = new ByteBuffer(0, littleEndian)
-      if (buffer.byteLength > 0) {
-        bb.buffer = buffer
-        bb.offset = 0
-        bb.limit = buffer.byteLength
-        bb.view = buffer.byteLength > 0 ? new DataView(buffer) : new DataView(EMPTY_BUFFER)
-      }
-    } else if (Array.isArray(buffer)) {
-      bb = new ByteBuffer(buffer.length, littleEndian)
-      bb.limit = buffer.length
-      new Uint8Array(bb.buffer).set(buffer)
-    } else {
-      throw TypeError('Illegal buffer')
-    }
-
-    return bb
-  }
-
-  writeBytes(
-    source: ByteBuffer | ArrayBuffer | Uint8Array | number[],
-    offset?: number
-  ): ByteBuffer {
-    return this.append(source, offset)
   }
 
   writeInt8(value: number, offset?: number): ByteBuffer {
@@ -142,7 +40,7 @@ export class ByteBuffer {
     else offset = offset!
 
     if (offset + 1 > this.buffer.byteLength) {
-      this.resize(offset + 1)
+      this.ensureCapacity(offset + 1)
     }
 
     this.view.setInt8(offset, value)
@@ -161,7 +59,7 @@ export class ByteBuffer {
     else offset = offset!
 
     if (offset + 1 > this.buffer.byteLength) {
-      this.resize(offset + 1)
+      this.ensureCapacity(offset + 1)
     }
 
     this.view.setUint8(offset, value)
@@ -170,31 +68,13 @@ export class ByteBuffer {
     return this
   }
 
-  writeUInt8(value: number, offset?: number): ByteBuffer {
-    return this.writeUint8(value, offset)
-  }
-
-  readUint8(offset?: number): number {
-    const relative = typeof offset === 'undefined'
-    if (relative) offset = this.offset
-    else offset = offset!
-
-    const value = this.view.getUint8(offset)
-    if (relative) this.offset += 1
-    return value
-  }
-
-  readUInt8(offset?: number): number {
-    return this.readUint8(offset)
-  }
-
   writeInt16(value: number, offset?: number): ByteBuffer {
     const relative = typeof offset === 'undefined'
     if (relative) offset = this.offset
     else offset = offset!
 
     if (offset + 2 > this.buffer.byteLength) {
-      this.resize(offset + 2)
+      this.ensureCapacity(offset + 2)
     }
 
     this.view.setInt16(offset, value, this.littleEndian)
@@ -203,17 +83,13 @@ export class ByteBuffer {
     return this
   }
 
-  writeShort(value: number, offset?: number): ByteBuffer {
-    return this.writeInt16(value, offset)
-  }
-
   writeUint16(value: number, offset?: number): ByteBuffer {
     const relative = typeof offset === 'undefined'
     if (relative) offset = this.offset
     else offset = offset!
 
     if (offset + 2 > this.buffer.byteLength) {
-      this.resize(offset + 2)
+      this.ensureCapacity(offset + 2)
     }
 
     this.view.setUint16(offset, value, this.littleEndian)
@@ -222,46 +98,19 @@ export class ByteBuffer {
     return this
   }
 
-  writeUInt16(value: number, offset?: number): ByteBuffer {
-    return this.writeUint16(value, offset)
-  }
-
-  writeInt32(value: number, offset?: number): ByteBuffer {
-    const relative = typeof offset === 'undefined'
-    if (relative) offset = this.offset
-    else offset = offset!
-
-    if (offset + 4 > this.buffer.byteLength) {
-      this.resize(offset + 4)
-    }
-
-    this.view.setInt32(offset, value, this.littleEndian)
-
-    if (relative) this.offset += 4
-    return this
-  }
-
-  writeInt(value: number, offset?: number): ByteBuffer {
-    return this.writeInt32(value, offset)
-  }
-
   writeUint32(value: number, offset?: number): ByteBuffer {
     const relative = typeof offset === 'undefined'
     if (relative) offset = this.offset
     else offset = offset!
 
     if (offset + 4 > this.buffer.byteLength) {
-      this.resize(offset + 4)
+      this.ensureCapacity(offset + 4)
     }
 
     this.view.setUint32(offset, value, this.littleEndian)
 
     if (relative) this.offset += 4
     return this
-  }
-
-  writeUInt32(value: number, offset?: number): ByteBuffer {
-    return this.writeUint32(value, offset)
   }
 
   readUint32(offset?: number): number {
@@ -275,8 +124,6 @@ export class ByteBuffer {
     }
     return value
   }
-
-  readUInt32 = this.readUint32
 
   append(source: ByteBuffer | ArrayBuffer | Uint8Array | number[], offset?: number): ByteBuffer {
     const relative = typeof offset === 'undefined'
@@ -298,29 +145,13 @@ export class ByteBuffer {
     if (src.length <= 0) return this
 
     if (offset + src.length > this.buffer.byteLength) {
-      this.resize(offset + src.length)
+      this.ensureCapacity(offset + src.length)
     }
 
     new Uint8Array(this.buffer).set(src, offset)
 
     if (relative) this.offset += src.length
     return this
-  }
-
-  clone(copy?: boolean): ByteBuffer {
-    const bb = new ByteBuffer(0, this.littleEndian)
-    if (copy) {
-      bb.buffer = new ArrayBuffer(this.buffer.byteLength)
-      new Uint8Array(bb.buffer).set(new Uint8Array(this.buffer))
-      bb.view = new DataView(bb.buffer)
-    } else {
-      bb.buffer = this.buffer
-      bb.view = this.view
-    }
-    bb.offset = this.offset
-    bb.markedOffset = this.markedOffset
-    bb.limit = this.limit
-    return bb
   }
 
   copy(begin?: number, end?: number): ByteBuffer {
@@ -338,32 +169,6 @@ export class ByteBuffer {
 
     new Uint8Array(bb.buffer).set(new Uint8Array(this.buffer).subarray(begin, end), 0)
     return bb
-  }
-
-  copyTo(
-    target: ByteBuffer,
-    targetOffset?: number,
-    sourceOffset?: number,
-    sourceLimit?: number
-  ): ByteBuffer {
-    const targetRelative = typeof targetOffset === 'undefined'
-    const relative = typeof sourceOffset === 'undefined'
-    targetOffset = targetRelative ? target.offset : targetOffset!
-    sourceOffset = relative ? this.offset : sourceOffset!
-    sourceLimit = sourceLimit === undefined ? this.limit : sourceLimit
-
-    const len = sourceLimit - sourceOffset
-    if (len === 0) return target
-
-    target.ensureCapacity(targetOffset + len)
-    new Uint8Array(target.buffer).set(
-      new Uint8Array(this.buffer).subarray(sourceOffset, sourceLimit),
-      targetOffset
-    )
-
-    if (relative) this.offset += len
-    if (targetRelative) target.offset += len
-    return this
   }
 
   ensureCapacity(capacity: number): ByteBuffer {
@@ -403,31 +208,13 @@ export class ByteBuffer {
     if (typeof value === 'number') value = BigInt(value)
 
     if (offset + 8 > this.buffer.byteLength) {
-      this.resize(offset + 8)
+      this.ensureCapacity(offset + 8)
     }
 
     this.view.setBigInt64(offset, value, this.littleEndian)
 
     if (relative) this.offset += 8
     return this
-  }
-
-  writeLong(value: number | bigint, offset?: number): ByteBuffer {
-    return this.writeInt64(value, offset)
-  }
-
-  readInt64(offset?: number): bigint {
-    const relative = typeof offset === 'undefined'
-    if (relative) offset = this.offset
-    else offset = offset!
-
-    const value = this.view.getBigInt64(offset, this.littleEndian)
-    if (relative) this.offset += 8
-    return value
-  }
-
-  readLong(offset?: number): bigint {
-    return this.readInt64(offset)
   }
 
   writeUint64(value: number | bigint, offset?: number): ByteBuffer {
@@ -438,17 +225,13 @@ export class ByteBuffer {
     if (typeof value === 'number') value = BigInt(value)
 
     if (offset + 8 > this.buffer.byteLength) {
-      this.resize(offset + 8)
+      this.ensureCapacity(offset + 8)
     }
 
     this.view.setBigUint64(offset, value, this.littleEndian)
 
     if (relative) this.offset += 8
     return this
-  }
-
-  writeUInt64(value: number | bigint, offset?: number): ByteBuffer {
-    return this.writeUint64(value, offset)
   }
 
   readUint64(offset?: number): bigint {
@@ -461,10 +244,6 @@ export class ByteBuffer {
     return value
   }
 
-  readUInt64(offset?: number): bigint {
-    return this.readUint64(offset)
-  }
-
   toBuffer(forceCopy?: boolean): ArrayBufferLike {
     const offset = this.offset
     const limit = this.limit
@@ -475,10 +254,6 @@ export class ByteBuffer {
     return this.buffer.slice(offset, limit)
   }
 
-  toArrayBuffer(forceCopy?: boolean): ArrayBufferLike {
-    return this.toBuffer(forceCopy)
-  }
-
   writeVarint32(value: number, offset?: number): ByteBuffer | number {
     const relative = typeof offset === 'undefined'
     if (relative) offset = this.offset
@@ -486,7 +261,7 @@ export class ByteBuffer {
 
     const size = this.calculateVarint32(value)
     if (offset + size > this.buffer.byteLength) {
-      this.resize(offset + size)
+      this.ensureCapacity(offset + size)
     }
 
     value >>>= 0
@@ -545,7 +320,7 @@ export class ByteBuffer {
     const lenVarintSize = this.calculateVarint32(len)
 
     if (currentOffset + lenVarintSize + len > this.buffer.byteLength) {
-      this.resize(currentOffset + lenVarintSize + len)
+      this.ensureCapacity(currentOffset + lenVarintSize + len)
     }
 
     this.writeVarint32(len, currentOffset)
@@ -584,28 +359,6 @@ export class ByteBuffer {
       return {
         string: str,
         length: offset - start
-      }
-    }
-  }
-
-  readUTF8String(length: number, offset?: number): string | { string: string; length: number } {
-    const relative = typeof offset === 'undefined'
-    if (relative) offset = this.offset
-    else offset = offset!
-
-    // const strBuffer = this.buffer.slice(offset, end)
-    // Faster to view if Shared? No, Decoder takes buffer or view.
-    // Making a view is cheap.
-    // But DataView vs Uint8Array. TextDecoder takes BufferSource (ArrayBuffer or ArrayBufferView).
-    const str = textDecoder.decode(new Uint8Array(this.buffer, offset, length))
-
-    if (relative) {
-      this.offset += length
-      return str
-    } else {
-      return {
-        string: str,
-        length
       }
     }
   }

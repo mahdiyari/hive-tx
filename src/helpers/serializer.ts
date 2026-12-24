@@ -63,20 +63,31 @@ type OperationId = (typeof OPERATION_IDS)[keyof typeof OPERATION_IDS]
 const VoidSerializer = () => {
   throw new Error('Void can not be serialized')
 }
+
+/** The writers would turn a missing value into "", 0, or false, and the user would sign that */
+const assertPresent = (data: unknown) => {
+  if (data === undefined || data === null) {
+    throw new Error('Missing value')
+  }
+}
+
+/** The writers would wrap a number that does not fit. Nodes drop fractions, as the writers do. */
+const assertInRange = (data: number, min: number, max: number) => {
+  // Nodes read numeric strings too
+  const isNumeric = typeof data === 'number' || /^-?\d+$/.test(data)
+  if (!isNumeric || !(Number(data) >= min && Number(data) <= max)) {
+    throw new Error(`Expected a number from ${min} to ${max}, got ${data}`)
+  }
+}
+
 const StringSerializer = (buffer: ByteBuffer, data: string) => {
+  assertPresent(data)
   buffer.writeVString(data)
 }
 
-const Int8Serializer = (buffer: ByteBuffer, data: number) => {
-  buffer.writeInt8(data)
-}
-
 const Int16Serializer = (buffer: ByteBuffer, data: number) => {
+  assertInRange(data, -0x8000, 0x7fff)
   buffer.writeInt16(data)
-}
-
-const Int32Serializer = (buffer: ByteBuffer, data: number) => {
-  buffer.writeInt32(data)
 }
 
 const Int64Serializer = (buffer: ByteBuffer, data: number | bigint) => {
@@ -84,14 +95,17 @@ const Int64Serializer = (buffer: ByteBuffer, data: number | bigint) => {
 }
 
 const UInt8Serializer = (buffer: ByteBuffer, data: number) => {
+  assertInRange(data, 0, 0xff)
   buffer.writeUint8(data)
 }
 
 const UInt16Serializer = (buffer: ByteBuffer, data: number) => {
+  assertInRange(data, 0, 0xffff)
   buffer.writeUint16(data)
 }
 
 const UInt32Serializer = (buffer: ByteBuffer, data: number) => {
+  assertInRange(data, 0, 0xffffffff)
   buffer.writeUint32(data)
 }
 
@@ -100,6 +114,7 @@ const UInt64Serializer = (buffer: ByteBuffer, data: number | bigint) => {
 }
 
 const BooleanSerializer = (buffer: ByteBuffer, data: number | boolean) => {
+  assertPresent(data)
   buffer.writeByte(data ? 1 : 0)
 }
 
@@ -145,17 +160,20 @@ const StaticVariantSerializer = (itemSerializers: any) => {
 /**
  * Serialize asset.
  * @note Number and Asset inputs lose precision for amounts larger than 2^53-1/10^precision
- *       (VESTS above ~9e9). Strings with the right decimal places are exact.
+ *       (VESTS above ~9e9). Strings are exact.
  */
 const AssetSerializer = (buffer: ByteBuffer, data: string | Asset) => {
   const asset = Asset.from(data)
   const precision = asset.getPrecision()
-  const [whole, fraction = ''] = typeof data === 'string' ? data.split(' ')[0].split('.') : []
-  buffer.writeInt64(
-    fraction.length === precision
-      ? BigInt(whole + fraction)
-      : Math.round(asset.amount * Math.pow(10, precision))
-  )
+  if (typeof data === 'string') {
+    // Nodes reject other decimals, but they cannot see them in witness props, which are sent as hex
+    if (/^[+-]?\d*\.(\d+) \w+$/.exec(data)?.[1].length !== precision) {
+      throw new Error(`Invalid asset "${data}", expected ${precision} decimals`)
+    }
+    buffer.writeInt64(BigInt(data.split(' ')[0].replace('.', '')))
+  } else {
+    buffer.writeInt64(Math.round(asset.amount * Math.pow(10, precision)))
+  }
   buffer.writeUint8(precision)
   for (let i = 0; i < 7; i++) {
     buffer.writeUint8(asset.symbol.charCodeAt(i) || 0)
@@ -183,6 +201,7 @@ const PublicKeySerializer = (buffer: ByteBuffer, data: string | PublicKey) => {
 
 const BinarySerializer = (size: null | number = null) => {
   return (buffer: ByteBuffer, data: string | Uint8Array | HexBuffer) => {
+    assertPresent(data)
     data = HexBuffer.from(data)
     const len = data.buffer.length
     if (size) {
@@ -220,12 +239,24 @@ const ArraySerializer = (itemSerializer: any) => {
   }
 }
 
+/** Nodes sign lists of accounts sorted and without duplicates, whatever the JSON has */
+const AccountSetSerializer = (buffer: ByteBuffer, data: string[]) => {
+  assertPresent(data)
+  ArraySerializer(StringSerializer)(buffer, [...new Set(data)].sort())
+}
+
+/** What nodes use for these fields when they are missing */
+const NODE_DEFAULTS: Record<string, unknown> = {
+  extensions: [],
+  json_metadata: '',
+  posting_json_metadata: ''
+}
+
 const ObjectSerializer = (keySerializers: any) => {
   return (buffer: ByteBuffer, data: any) => {
     for (const [key, serializer] of keySerializers) {
       try {
-        // Nodes default a missing extensions to []
-        serializer(buffer, key === 'extensions' ? (data[key] ?? []) : data[key])
+        serializer(buffer, data[key] ?? NODE_DEFAULTS[key] ?? data[key])
       } catch (error: any) {
         error.message = `${key}: ${error.message}`
         throw error
@@ -420,7 +451,7 @@ OperationSerializers.create_claimed_account = OperationDataSerializer(
 )
 
 OperationSerializers.custom = OperationDataSerializer(OPERATION_IDS.custom, [
-  ['required_auths', ArraySerializer(StringSerializer)],
+  ['required_auths', AccountSetSerializer],
   ['id', UInt16Serializer],
   ['data', VariableBinarySerializer]
 ])
@@ -436,8 +467,8 @@ OperationSerializers.custom = OperationDataSerializer(OPERATION_IDS.custom, [
 // ])
 
 OperationSerializers.custom_json = OperationDataSerializer(OPERATION_IDS.custom_json, [
-  ['required_auths', ArraySerializer(StringSerializer)],
-  ['required_posting_auths', ArraySerializer(StringSerializer)],
+  ['required_auths', AccountSetSerializer],
+  ['required_posting_auths', AccountSetSerializer],
   ['id', StringSerializer],
   ['json', StringSerializer]
 ])
@@ -777,9 +808,7 @@ export const Serializer = {
   // Date: DateSerializer,
   // FlatMap: FlatMapSerializer,
   // Int16: Int16Serializer,
-  // Int32: Int32Serializer,
   // Int64: Int64Serializer,
-  // Int8: Int8Serializer,
   Memo: EncryptedMemoSerializer,
   // Object: ObjectSerializer,
   // Operation: OperationSerializer,

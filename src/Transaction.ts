@@ -34,10 +34,14 @@ const DATE_FIELDS: Partial<Record<OperationName, string[]>> = {
   create_proposal: ['start_date', 'end_date']
 }
 
-/** Copy of `body` with chain time dates: nodes parse the JSON too, so the signed bytes are not enough */
-const withChainTimes = <O extends OperationName>(name: O, body: OperationBody<O>) => {
+/** Copy of `body` with the dates and id order nodes want: they parse the JSON, not the signed bytes */
+const toChainFormat = <O extends OperationName>(name: O, body: OperationBody<O>) => {
   const copy: Record<string, unknown> = { ...body }
   for (const key of DATE_FIELDS[name] ?? []) copy[key] = toChainTime(copy[key])
+  if (copy.proposal_ids) {
+    // Nodes reject these unless they are unique and sorted
+    copy.proposal_ids = [...new Set(copy.proposal_ids as number[])].sort((a, b) => a - b)
+  }
   if (name === 'update_proposal') {
     const extensions = copy.extensions as UpdateProposalOperation['extensions'] | undefined
     copy.extensions = extensions?.map(([id, ext]) => [
@@ -101,7 +105,7 @@ export class Transaction {
     if (this.transaction!.signatures.length) {
       throw new Error('Cannot add an operation to a signed transaction; create a new Transaction')
     }
-    this.transaction!.operations.push([operationName, withChainTimes(operationName, operationBody)])
+    this.transaction!.operations.push([operationName, toChainFormat(operationName, operationBody)])
   }
 
   /**

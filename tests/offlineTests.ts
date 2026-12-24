@@ -696,6 +696,122 @@ export const offlineTests = async () => {
     isDeepStrictEqual(utils.makeBitMaskFilter([0, 1, 64]), ['3', '1'])
   )
 
+  console.log('Testing serialization...')
+
+  /** The digest of one operation, or the error that serializing it throws */
+  const digestOf = (name: string, body: object) => {
+    const operations = [[name, body]] as unknown as TransactionType['operations']
+    try {
+      return new Transaction({ transaction: rawTransaction(operations) }).digest().txId
+    } catch (e) {
+      return e instanceof Error ? e.message : ''
+    }
+  }
+  const isDigest = (text: string) => /^[0-9a-f]{40}$/.test(text)
+
+  await runTest('Missing and out-of-range values are not signed as 0 or empty', () => {
+    const vote = { voter: 'alice', author: 'bob', permlink: 'post' }
+    const order = {
+      owner: 'alice',
+      amount_to_sell: '1.000 HIVE',
+      min_to_receive: '1.000 HBD',
+      fill_or_kill: false,
+      expiration: chainTime
+    }
+    const witness = { account: 'alice', witness: 'bob' }
+    const comment = {
+      parent_author: '',
+      parent_permlink: 'hive',
+      author: 'alice',
+      permlink: 'post',
+      title: '',
+      body: 'hi'
+    }
+    const update = { account: 'alice', extensions: [] }
+    const refused = [
+      digestOf('transfer', { ...transfer, memo: undefined }),
+      digestOf('vote', vote),
+      digestOf('vote', { ...vote, weight: 60000 }),
+      digestOf('vote', { ...vote, weight: NaN }),
+      digestOf('vote', { ...vote, weight: '' }),
+      digestOf('limit_order_create', { ...order, orderid: 1794864276000 }),
+      digestOf('limit_order_create', { ...order, orderid: -1 }),
+      digestOf('account_witness_vote', witness),
+      digestOf('custom', { required_auths: ['alice'], id: 1 }),
+      digestOf('custom_json', { required_posting_auths: ['alice'], id: 'x', json: '{}' })
+    ]
+    return (
+      refused.every((text) => /Missing value|Expected a number/.test(text)) &&
+      refused[0].includes('transfer: memo: Missing value') &&
+      // Loose values that nodes read the same way still work
+      digestOf('transfer', { ...transfer, memo: 5 }) ===
+        digestOf('transfer', { ...transfer, memo: '5' }) &&
+      digestOf('vote', { ...vote, weight: '10000' }) ===
+        digestOf('vote', { ...vote, weight: 10000 }) &&
+      digestOf('vote', { ...vote, weight: 4.35 * 100 }) ===
+        digestOf('vote', { ...vote, weight: 434 }) &&
+      isDigest(digestOf('vote', { ...vote, weight: -10000 })) &&
+      isDigest(digestOf('limit_order_create', { ...order, orderid: 0xffffffff })) &&
+      digestOf('transfer', { ...transfer, amount: '+1.000 HIVE' }) ===
+        digestOf('transfer', transfer) &&
+      digestOf('transfer', { ...transfer, amount: '.500 HIVE' }) ===
+        digestOf('transfer', { ...transfer, amount: '0.500 HIVE' }) &&
+      // Nodes default missing metadata to ''
+      isDigest(digestOf('comment', comment)) &&
+      digestOf('comment', comment) === digestOf('comment', { ...comment, json_metadata: '' }) &&
+      isDigest(digestOf('account_update2', update)) &&
+      digestOf('account_update2', update) ===
+        digestOf('account_update2', { ...update, json_metadata: '', posting_json_metadata: '' })
+    )
+  })
+
+  await runTest('buildWitnessSetProperties skips unset values and refuses wrong ones', () => {
+    const key = testKey.createPublic()
+    const build = (props: Omit<utils.WitnessProps, 'key'>) =>
+      utils.buildWitnessSetProperties('alice', { key, ...props })[1].props
+    const unset = build({ hbd_interest_rate: undefined, url: undefined })
+    return (
+      isDeepStrictEqual(
+        unset.map(([name]) => name),
+        ['key']
+      ) &&
+      isDeepStrictEqual(build({ hbd_interest_rate: 0 })[0], ['hbd_interest_rate', '0000']) &&
+      throws(() => build({ hbd_interest_rate: 70000 }), 'Expected a number') &&
+      throws(() => build({ maximum_block_size: 2 ** 32 + 1 }), 'Expected a number') &&
+      ['1,250.000 HIVE', '1,250 HIVE', '3 HIVE', '3.0 HIVE', '0.0004 HIVE', '3.000000 HIVE'].every(
+        (account_creation_fee) => throws(() => build({ account_creation_fee }), 'Invalid asset')
+      ) &&
+      throws(() => build({ hbd_exchange_rate: { base: '0.0004 HBD', quote: '1.000 HIVE' } }))
+    )
+  })
+
+  await runTest('Auth lists and proposal ids are sorted and unique', async () => {
+    const custom = (auths: string[]) => [
+      digestOf('custom', { required_auths: auths, id: 1, data: '00' }),
+      digestOf('custom_json', {
+        required_auths: auths,
+        required_posting_auths: auths,
+        id: 'x',
+        json: '{}'
+      })
+    ]
+    const sorted = custom(['alice', 'bob'])
+    const tx = new Transaction({ transaction: rawTransaction([]) })
+    const proposal_ids = [10, 9, 1, 9]
+    await tx.addOperation('update_proposal_votes', {
+      voter: 'alice',
+      proposal_ids,
+      approve: true,
+      extensions: []
+    })
+    return (
+      sorted.every(isDigest) &&
+      isDeepStrictEqual(custom(['bob', 'alice', 'bob']), sorted) &&
+      JSON.stringify(tx.transaction?.operations).includes('"proposal_ids":[1,9,10]') &&
+      proposal_ids.length === 4
+    )
+  })
+
   console.log(`\nOffline tests completed: ${passedTests}/${totalTests} passed\n`)
   if (passedTests !== totalTests) {
     throw new Error(`${totalTests - passedTests} offline test(s) failed`)
