@@ -24,7 +24,6 @@ import {
 // Test data
 const testPrivateKey = '5JdeC9P7Pbd1uGdFVEsJ41EkEnADbbHGq6p1BwFxm6txNBsQnsw'
 const testPublicKey = 'STM8m5UgaFAAYQRuaNejYdS8FVLVp9Ss3K1qAVk5de6F8s3HnVbvA'
-const testUsername = 'testuser'
 const nullKey = 'STM1111111111111111111111111111111114T1Anm'
 
 export const coverageTests = async () => {
@@ -78,11 +77,6 @@ export const coverageTests = async () => {
     const seed = 'test seed phrase'
     const key = PrivateKey.fromSeed(seed)
     // Just check it creates without error
-    return key instanceof PrivateKey
-  })
-
-  await runTest('PrivateKey.fromLogin', () => {
-    const key = PrivateKey.fromLogin(testUsername, 'password123')
     return key instanceof PrivateKey
   })
 
@@ -288,11 +282,6 @@ export const coverageTests = async () => {
   await runTest('utils.validateUsername (invalid: uppercase)', () => {
     const error = utils.validateUsername('Alice')
     return error !== null
-  })
-
-  await runTest('utils.makeBitMaskFilter', () => {
-    const filter = utils.makeBitMaskFilter([0, 1, 64])
-    return Array.isArray(filter) && filter.length === 2
   })
 
   await runTest('utils.buildWitnessSetProperties', () => {

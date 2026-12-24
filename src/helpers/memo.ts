@@ -5,7 +5,7 @@ import { PrivateKey } from './PrivateKey.js'
 import * as Aes from './aes.js'
 import { PublicKey } from './PublicKey.js'
 import { Deserializer } from './deserializer.js'
-import { cachedRPC } from './cachedRPC.js'
+import { fetchAccount } from './cachedRPC.js'
 
 export type Memo = {
   /**
@@ -137,9 +137,8 @@ const encodeForAccount = async (
   account: string,
   memo: string
 ): Promise<string> => {
-  const [found] = await cachedRPC('condenser_api.get_accounts', [[account]])
-  if (!found) throw new Error(`Account not found: ${account}`)
-  return encode(privateKey, found.memo_key, memo)
+  const { memo_key } = await fetchAccount<{ memo_key: string }>(account)
+  return encode(privateKey, memo_key, memo)
 }
 
 /**

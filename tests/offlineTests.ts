@@ -1,16 +1,20 @@
-import { isDeepStrictEqual } from 'node:util'
+import { inspect, isDeepStrictEqual } from 'node:util'
 import {
   Transaction,
   PrivateKey,
+  PublicKey,
+  Memo,
   RPCError,
   callREST,
   callRPC,
   callWithQuorum,
   config,
   streamBlockNumbers,
+  utils,
   type BroadcastResult,
   type TransactionType
 } from 'hive-tx'
+import { decode as decodeBase58, encode as encodeBase58 } from '../src/helpers/base58.js'
 
 const testKey = PrivateKey.from('5JdeC9P7Pbd1uGdFVEsJ41EkEnADbbHGq6p1BwFxm6txNBsQnsw')
 const transfer = { from: 'alice', to: 'bob', amount: '1.000 HIVE', memo: 'hi' }
@@ -579,6 +583,118 @@ export const offlineTests = async () => {
       ['http://a', 'http://b']
     )
   })
+
+  console.log('Testing keys and memos...')
+
+  await runTest('Keys and memos match other Hive libraries', () => {
+    // Memo from the hive-js tests; key from the dhive tests
+    const key = PrivateKey.fromSeed('')
+    const memo =
+      '#HU6pdQ4Hh8cFrDVooekRPVZu4BdrhAe9RxrWrei2CwfAApAPdM4PT5mSV9cV3tTuWKotYQF6suyM4JHFBZz4pcwyezPzuZ2na7uwhRcLqFoqCam1VU3eCLjVNqcgUNbH3'
+    return (
+      Memo.encode(key, key.createPublic(), '#爱', '1462976530069648') === memo &&
+      Memo.decode(key, memo) === '#爱' &&
+      PrivateKey.fromLogin('foo', 'barman').createPublic().toString() ===
+        'STM87F7tN56tAUL2C6J9Gzi9HzgNpZdi6M2cLQo7TjDU5v178QsYA'
+    )
+  })
+
+  await runTest('Memo.decode rejects a crafted length, a zero checksum, and a wrong key', () => {
+    const [alice, bob] = [PrivateKey.fromSeed('alice!'), PrivateKey.fromSeed('bob!')]
+    const memo = Memo.encode(alice, bob.createPublic(), '#hello')
+    // from (33 bytes), to (33), nonce (8), checksum (4), length of the text, text
+    const bytes = decodeBase58(memo.slice(1))
+    const craft = (...parts: (Uint8Array | number[])[]) =>
+      '#' + encodeBase58(new Uint8Array(parts.flatMap((part) => [...part])))
+    const claimed16MB = craft(bytes.slice(0, 78), [0x80, 0x80, 0x80, 0x08], bytes.slice(79))
+    const claimedNegative = craft(
+      bytes.slice(0, 78),
+      [0xff, 0xff, 0xff, 0xff, 0x0f],
+      bytes.slice(79)
+    )
+    const zeroChecksum = craft(bytes.slice(0, 74), [0, 0, 0, 0], bytes.slice(78))
+    return (
+      Memo.decode(alice, memo) === '#hello' &&
+      Memo.decode(bob, memo) === '#hello' &&
+      throws(() => Memo.decode(bob, claimed16MB), 'Unexpected end of data') &&
+      throws(() => Memo.decode(bob, claimedNegative), 'Unexpected end of data') &&
+      throws(() => Memo.decode(testKey, zeroChecksum), 'Invalid key') &&
+      throws(() => Memo.decode(testKey, memo), 'Invalid key')
+    )
+  })
+
+  await runTest('sign() and verify() take only a 32-byte hash', () => {
+    const publicKey = testKey.createPublic()
+    const hash = new Uint8Array(32).fill(7)
+    const signature = testKey.sign(hash)
+    const longer = new Uint8Array(33).fill(7)
+    return (
+      publicKey.verify(hash, signature) &&
+      throws(() => testKey.sign(longer), 'sha256') &&
+      throws(() => publicKey.verify(longer, signature), 'sha256')
+    )
+  })
+
+  await runTest('PublicKey.verify is false for a malformed signature', () => {
+    const hash = new Uint8Array(32).fill(7)
+    const signature = testKey.sign(hash).customToString()
+    return ['junk', '', signature.slice(0, -2), signature + '00', 'zz'.repeat(65)].every(
+      (bad) => !testKey.createPublic().verify(hash, bad)
+    )
+  })
+
+  await runTest('config.address_prefix applies to new keys', async () => {
+    const { address_prefix } = config
+    config.address_prefix = 'TST'
+    try {
+      const { publicKeys, privateKeys, ...authorities } = utils.generateKeys('alice', 'P5Kexample')
+      const account = { name: 'alice', ...authorities }
+      const signature = utils.signMessage('hi', PrivateKey.from(privateKeys.posting))
+      return (
+        publicKeys.posting.startsWith('TST') &&
+        utils.isValidPublicKey(publicKeys.posting) &&
+        (await utils.getKeyRole(account, publicKeys.active)) === 'active' &&
+        (await utils.verifyMessage(account, 'hi', signature)) &&
+        testKey.createPublic('STM').toString().startsWith('STM')
+      )
+    } finally {
+      config.address_prefix = address_prefix
+    }
+  })
+
+  await runTest('Logging a PrivateKey does not expose it', () => {
+    const masked = 'PrivateKey: 5JdeC9...BsQnsw'
+    return (
+      inspect({ testKey }) === `{ testKey: ${masked} }` &&
+      JSON.stringify({ testKey }) === `{"testKey":"${masked}"}`
+    )
+  })
+
+  await runTest('Keys that are too long or have the wrong size are rejected', () => {
+    // 32 and 65 zero bytes with a correct checksum
+    const [short, uncompressed] = [32, 65].map((size) =>
+      new PublicKey(new Uint8Array(size)).toString()
+    )
+    return (
+      throws(() => PublicKey.fromString('STM' + '2'.repeat(61)), 'too long') &&
+      throws(() => PrivateKey.fromString('5'.repeat(61)), 'too long') &&
+      throws(() => PublicKey.fromString(short), '33 bytes') &&
+      throws(() => PublicKey.fromString(uncompressed)) &&
+      throws(() => new PrivateKey(new Uint8Array(32)), 'invalid private key')
+    )
+  })
+
+  await runTest('fromSeed reads only whole hex pairs as hex', () => {
+    const same = (seed: string, bytes: Uint8Array) =>
+      PrivateKey.fromSeed(seed).toString() === PrivateKey.fromSeed(bytes).toString()
+    return (
+      same('abc', new TextEncoder().encode('abc')) && same('aBcD', new Uint8Array([0xab, 0xcd]))
+    )
+  })
+
+  await runTest('utils.makeBitMaskFilter', () =>
+    isDeepStrictEqual(utils.makeBitMaskFilter([0, 1, 64]), ['3', '1'])
+  )
 
   console.log(`\nOffline tests completed: ${passedTests}/${totalTests} passed\n`)
   if (passedTests !== totalTests) {
