@@ -11,8 +11,10 @@ import {
   config,
   streamBlockNumbers,
   utils,
+  type AppliedOperation,
   type BroadcastResult,
-  type TransactionType
+  type TransactionType,
+  type WitnessProps
 } from 'hive-tx'
 import { decode as decodeBase58, encode as encodeBase58 } from '../src/helpers/base58.js'
 
@@ -853,6 +855,57 @@ export const offlineTests = async () => {
           apps(grant) === 'new.app,old.app' && apps(nextRevoke) === '' && apps(second) === 'new.app'
         )
       }
+    )
+  })
+
+  console.log('Testing utils and types...')
+
+  await runTest('Conversions refuse an amount in another currency', () =>
+    withNodes(
+      ({ method }) => ({
+        result:
+          method === PROPS
+            ? { total_vesting_fund_hive: '1.000 HIVE', total_vesting_shares: '2000.000000 VESTS' }
+            : { base: '0.250 HBD', quote: '1.000 HIVE' }
+      }),
+      async () => {
+        const refused = await Promise.all([
+          message(utils.hiveToHbd('10.000 HBD')),
+          message(utils.hbdToHive('10.000 HIVE')),
+          message(utils.vestsToHP('10.000 HIVE')),
+          message(utils.hpToVests({ amount: '10000000', precision: 6, nai: '@@000000037' }))
+        ])
+        return (
+          refused.every((text) => text.startsWith('Expected an amount in')) &&
+          throws(() => utils.parseAsset(' HIVE'), 'Invalid asset') &&
+          (await utils.hiveToHbd('10.000 HIVE')) === 2.5 &&
+          (await utils.hiveToHbd('10.000 TESTS')) === 2.5 &&
+          (await utils.hbdToHive(2.5)) === 10 &&
+          (await utils.vestsToHP('2000.000000 VESTS')) === 1 &&
+          (await utils.hpToVests('1.000 HIVE')) === 2000
+        )
+      }
+    )
+  )
+
+  await runTest('utils.operations knows the current operation names', () => {
+    const { dhf_funding, dhf_conversion, delegate_rc, sps_fund, sps_convert } = utils.operations
+    return (
+      isDeepStrictEqual([dhf_funding, dhf_conversion, delegate_rc], [67, 74, 37]) &&
+      isDeepStrictEqual([sps_fund, sps_convert], [67, 74])
+    )
+  })
+
+  await runTest('Operations and witness props are typed as they are used', () => {
+    // Mostly checked by tsc: these lines did not compile before
+    const streamed: AppliedOperation['op'] = ['transfer', transfer]
+    const amount = streamed[0] === 'transfer' ? streamed[1].amount.split(' ')[1] : ''
+    const roles = rawTransaction().operations.map((op) => utils.getRequiredRole(op))
+    const witnessProps: WitnessProps = { key: testKey.createPublic() }
+    return (
+      amount === 'HIVE' &&
+      roles[0] === 'active' &&
+      utils.buildWitnessSetProperties('alice', witnessProps)[1].props.length === 1
     )
   })
 

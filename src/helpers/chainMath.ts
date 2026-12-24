@@ -86,7 +86,7 @@ const NAI_SYMBOLS: Record<string, string> = {
 export const parseAsset = (asset: AssetInput): { amount: number; symbol: string } => {
   const parsed =
     typeof asset === 'string'
-      ? { amount: Number(asset.split(' ')[0]), symbol: asset.split(' ')[1] }
+      ? { amount: Number(asset.split(' ')[0] || NaN), symbol: asset.split(' ')[1] }
       : { amount: Number(asset.amount) / 10 ** asset.precision, symbol: NAI_SYMBOLS[asset.nai] }
   if (!Number.isFinite(parsed.amount) || !parsed.symbol) {
     throw new Error(`Invalid asset: ${JSON.stringify(asset)}`)
@@ -94,8 +94,22 @@ export const parseAsset = (asset: AssetInput): { amount: number; symbol: string 
   return parsed
 }
 
-const amountOf = (value: number | AssetInput) =>
-  typeof value === 'number' ? value : parseAsset(value).amount
+/** Names of each currency: current, testnet, and before the Hive fork */
+const SYMBOLS = {
+  HIVE: ['HIVE', 'TESTS', 'STEEM'],
+  HBD: ['HBD', 'TBD', 'SBD'],
+  VESTS: ['VESTS']
+}
+
+/** Throws if `expected` is given and `value` is an asset in another currency */
+const amountOf = (value: number | AssetInput, expected?: keyof typeof SYMBOLS) => {
+  if (typeof value === 'number') return value
+  const { amount, symbol } = parseAsset(value)
+  if (expected && !SYMBOLS[expected].includes(symbol)) {
+    throw new Error(`Expected an amount in ${expected}, got ${symbol}`)
+  }
+  return amount
+}
 
 // shortcut: the median feed is a 3.5-day median of witness feeds, not the live market price;
 // use a market price where it matters (trading, exact valuations)
@@ -107,17 +121,17 @@ const medianPrice = async (): Promise<number> => {
 
 /** Converts HIVE to HBD at the median price feed */
 export const hiveToHbd = async (hive: number | AssetInput): Promise<number> =>
-  amountOf(hive) * (await medianPrice())
+  amountOf(hive, 'HIVE') * (await medianPrice())
 
 /** Converts HBD to HIVE at the median price feed */
 export const hbdToHive = async (hbd: number | AssetInput): Promise<number> =>
-  amountOf(hbd) / (await medianPrice())
+  amountOf(hbd, 'HBD') / (await medianPrice())
 
 /** Converts VESTS to HIVE Power at the current rate */
 export const vestsToHP = async (vests: number | AssetInput): Promise<number> => {
   const props = await cachedRPC('condenser_api.get_dynamic_global_properties')
   return (
-    (amountOf(vests) * amountOf(props.total_vesting_fund_hive)) /
+    (amountOf(vests, 'VESTS') * amountOf(props.total_vesting_fund_hive)) /
     amountOf(props.total_vesting_shares)
   )
 }
@@ -126,7 +140,8 @@ export const vestsToHP = async (vests: number | AssetInput): Promise<number> => 
 export const hpToVests = async (hp: number | AssetInput): Promise<number> => {
   const props = await cachedRPC('condenser_api.get_dynamic_global_properties')
   return (
-    (amountOf(hp) * amountOf(props.total_vesting_shares)) / amountOf(props.total_vesting_fund_hive)
+    (amountOf(hp, 'HIVE') * amountOf(props.total_vesting_shares)) /
+    amountOf(props.total_vesting_fund_hive)
   )
 }
 

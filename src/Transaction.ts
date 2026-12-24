@@ -1,6 +1,7 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import { PrivateKey } from './helpers/PrivateKey.js'
 import {
+  Operation,
   OperationName,
   OperationBody,
   TransactionType,
@@ -105,7 +106,10 @@ export class Transaction {
     if (this.transaction!.signatures.length) {
       throw new Error('Cannot add an operation to a signed transaction; create a new Transaction')
     }
-    this.transaction!.operations.push([operationName, toChainFormat(operationName, operationBody)])
+    this.transaction!.operations.push([
+      operationName,
+      toChainFormat(operationName, operationBody)
+    ] as Operation)
   }
 
   /**

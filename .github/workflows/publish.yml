@@ -3,11 +3,8 @@ name: Publish to npm
 on:
   release:
     types: [published]
+  # Publishes the version in package.json
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version to publish (leave empty for current package.json version)'
-        required: false
 
 permissions:
   id-token: write  # Required for OIDC
@@ -30,6 +27,8 @@ jobs:
 
       - run: npm ci
       - run: npm test
+      # The build does not type-check
+      - run: npx tsc --noEmit
       - run: npm publish
 
       - name: Get package version

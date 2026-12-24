@@ -1,12 +1,12 @@
 import { Serializer } from './serializer.js'
 import { ByteBuffer } from './ByteBuffer.js'
-import { PublicKey } from './PublicKey.js'
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js'
 import { cachedRPC, fetchAccount } from './cachedRPC.js'
 import type {
   Beneficiary,
   CommentOptionsOperation,
   Operation,
+  WitnessProps,
   WitnessSetPropertiesOperation
 } from '../types.js'
 
@@ -15,17 +15,7 @@ export * from './chainMath.js'
 export * from './keys.js'
 export * from './social.js'
 
-export interface WitnessProps {
-  account_creation_fee?: string
-  account_subsidy_budget?: number
-  account_subsidy_decay?: number
-  key: PublicKey | string
-  maximum_block_size?: number
-  new_signing_key?: PublicKey | string | null
-  hbd_exchange_rate?: { base: string; quote: string }
-  hbd_interest_rate?: number
-  url?: string
-}
+export type { WitnessProps }
 
 /** Return null for a valid username */
 export const validateUsername = (username: string): null | string => {
@@ -196,14 +186,14 @@ export const operations = {
   producer_reward: 64,
   clear_null_account_balance: 65,
   proposal_pay: 66,
-  sps_fund: 67,
+  dhf_funding: 67,
   hardfork_hive: 68,
   hardfork_hive_restore: 69,
   delayed_voting: 70,
   consolidate_treasury_balance: 71,
   effective_comment_vote: 72,
   ineffective_delete_comment: 73,
-  sps_convert: 74,
+  dhf_conversion: 74,
   expired_account_notification: 75,
   changed_recovery_account: 76,
   transfer_to_vesting_completed: 77,
@@ -221,7 +211,11 @@ export const operations = {
   escrow_approved: 89,
   escrow_rejected: 90,
   proxy_cleared: 91,
-  declined_voting_rights: 92
+  declined_voting_rights: 92,
+  // Other names of the same operations: old ones, and the HF29 one that some nodes already use
+  sps_fund: 67,
+  sps_convert: 74,
+  delegate_rc: 37
 }
 
 /**

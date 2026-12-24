@@ -29,7 +29,7 @@
     "build": "npm run format && tsdown",
     "format": "prettier --write 'src/**/*.{js,ts}'",
     "test": "npm run build && tsx tests/test.ts",
-    "test:more": "npx nve 20,22,24,26 npm test",
+    "test:more": "npx nve 22,24,26 npm test",
     "generate:types": "tsx src/type_generators/index.ts && npm run format",
     "prepublishOnly": "npm run build"
   },
