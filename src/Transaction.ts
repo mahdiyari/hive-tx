@@ -12,7 +12,7 @@ import { ByteBuffer } from './helpers/ByteBuffer.js'
 import { Serializer } from './helpers/serializer.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { config } from './config.js'
-import { callRPC, isNodeFault, jsonRPCCall, RPCError, withRPCFailover } from './helpers/call.js'
+import { callRPC, isNodeFault, jsonRPCCall, RPCError, withFailover } from './helpers/call.js'
 import { DigestData } from './types.js'
 import { sleep } from './helpers/sleep.js'
 import { cachedRPC } from './helpers/cachedRPC.js'
@@ -159,10 +159,14 @@ export class Transaction {
     const tx_id = this.digest().txId
     let attempts = 0
     try {
-      await withRPCFailover((node) => {
-        attempts++
-        return jsonRPCCall(node, 'condenser_api.broadcast_transaction', [this.transaction])
-      }, config.retry)
+      await withFailover(
+        'nodes',
+        (node) => {
+          attempts++
+          return jsonRPCCall(node, 'condenser_api.broadcast_transaction', [this.transaction])
+        },
+        config.retry
+      )
     } catch (cause) {
       const answered = cause instanceof RPCError && !isNodeFault(cause)
       // An earlier attempt may have delivered it, then this answer does not tell the outcome

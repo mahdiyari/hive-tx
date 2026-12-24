@@ -3,7 +3,11 @@ import {
   Transaction,
   PrivateKey,
   RPCError,
+  callREST,
+  callRPC,
+  callWithQuorum,
   config,
+  streamBlockNumbers,
   type BroadcastResult,
   type TransactionType
 } from 'hive-tx'
@@ -327,6 +331,252 @@ export const offlineTests = async () => {
         '\\\\b',
         JSON.stringify('\u0001')
       ].every(signs) && !['\u0001', '\b', '\f', '\\\b', '👍'.slice(0, 1)].some(signs)
+    )
+  })
+
+  console.log('Testing node failover...')
+
+  const message = (promise: Promise<unknown>) =>
+    promise.then(
+      () => 'no error',
+      (e) => (e instanceof Error ? e.message : 'not an Error')
+    )
+  const lostReply = () => {
+    throw new Error('reply lost')
+  }
+
+  await runTest('callRPC() asks another node when the fault is the node itself', async () => {
+    const faults = [
+      'Unable to acquire database lock',
+      'Could not find API rc_api',
+      'Received an invalid response from the endpoint.',
+      'Upstream response error',
+      'Too many expensive requests from your network, retry later.',
+      'Request Timeout',
+      'Internal Error',
+      'Unknown exception'
+    ]
+    for (const error of faults) {
+      const result = await withNodes(
+        (_, count) => (count ? { result: 1 } : { error }),
+        () => callRPC('x.y')
+      )
+      if (result !== 1) return false
+    }
+    // Every node lacks the API: one round is enough
+    return withNodes(
+      () => ({ error: 'Could not find API nope' }),
+      async (calls) => {
+        const e = await callRPC('nope.y').catch((e) => e)
+        return e instanceof RPCError && e.code === -32000 && calls.length === 3
+      }
+    )
+  })
+
+  const nodes = ['http://a', 'http://b', 'http://c']
+  /** Of three nodes, the one that calls start on is down, and so is the one after it */
+  const twoNodesDown = () => {
+    let firstNode: string
+    return (url: string) => {
+      firstNode ??= url
+      const position = nodes.indexOf(url) - nodes.indexOf(firstNode)
+      return (position + nodes.length) % nodes.length < 2
+    }
+  }
+
+  await runTest('A late failure does not move calls back to a node that is down', () => {
+    const isDown = twoNodesDown()
+    const { promise: released, resolve: release } = Promise.withResolvers<void>()
+    return withNodes(
+      async ({ url }, count) => {
+        if (!isDown(url)) return { result: 1 }
+        if (!count) await released
+        return lostReply()
+      },
+      async (calls) => {
+        const slow = message(callRPC('x.y', [], undefined, 1))
+        await callRPC('x.y') // moves on to the healthy node
+        release()
+        const failed = (await slow) === 'reply lost'
+        const before = calls.length
+        await callRPC('x.y')
+        return failed && calls.length === before + 1
+      },
+      nodes
+    )
+  })
+
+  await runTest('Concurrent failures do not push calls off healthy nodes', () => {
+    const isDown = twoNodesDown()
+    return withNodes(
+      ({ url }) => (isDown(url) ? lostReply() : { result: 1 }),
+      async (calls) => {
+        await Promise.all(Array.from({ length: 50 }, () => callRPC('x.y', [], undefined, 2)))
+        const burst = calls.length
+        // The next call goes straight to the node that works
+        await callRPC('x.y')
+        return burst === 150 && calls.length === burst + 1
+      },
+      nodes
+    )
+  })
+
+  await runTest('config.nodes can get shorter, but not empty', async () => {
+    const shrunk = await withNodes(
+      ({ url }) => (url === 'http://c' ? { result: 1 } : lostReply()),
+      async () => {
+        await callRPC('x.y') // now on the last of three nodes
+        config.nodes = ['http://c']
+        return callRPC('x.y', [], undefined, 0)
+      }
+    )
+    const empty = await withNodes(
+      () => ({ result: 1 }),
+      () => message(callRPC('x.y')),
+      []
+    )
+    return shrunk === 1 && empty === 'config.nodes is empty or not an array'
+  })
+
+  await runTest('Retries outlast a brief outage of the only node', () => {
+    let start = 0
+    return withNodes(
+      () => (clock - start < 5000 ? lostReply() : { result: 1 }),
+      async () => {
+        start = clock
+        return (await callRPC('x.y')) === 1
+      },
+      ['http://a']
+    )
+  })
+
+  const balances = () =>
+    callREST('balance', '/accounts/{account-name}/balances', { 'account-name': 'alice' })
+  const http = (status: number, body = '') => new Response(body, { status })
+
+  await runTest('callREST() does not return HTTP errors as data', async () => {
+    for (const status of [403, 429, 503]) {
+      const result = await withNodes(
+        (_, count) => (count ? Response.json(['ok']) : http(status, '{"message":"no"}')),
+        balances
+      )
+      if (!isDeepStrictEqual(result, ['ok'])) return false
+    }
+    return withNodes(
+      () => http(400, '{"message":"no such account"}'),
+      async (calls) =>
+        /^HTTP 400 .*no such account/.test(await message(balances())) && calls.length === 1
+    )
+  })
+
+  await runTest('callREST() leaves out undefined params and works without query.size', () =>
+    withNodes(
+      () => Response.json([]),
+      async (calls) => {
+        const size = Object.getOwnPropertyDescriptor(URLSearchParams.prototype, 'size')!
+        Reflect.deleteProperty(URLSearchParams.prototype, 'size')
+        try {
+          await callREST('balance', '/accounts/{account-name}/aggregated-history', {
+            'account-name': 'alice',
+            'coin-type': 'HBD',
+            granularity: undefined
+          })
+          await balances()
+        } finally {
+          Object.defineProperty(URLSearchParams.prototype, 'size', size)
+        }
+        return (
+          calls[0].url.endsWith('/accounts/alice/aggregated-history?coin-type=HBD') &&
+          calls[1].url.endsWith('/accounts/alice/balances')
+        )
+      }
+    )
+  )
+
+  await runTest('callREST() recovers from nodes that lack an API', async () => {
+    let failures = 0
+    // Only node a serves the API, and its first reply is lost
+    const recovered = await withNodes(
+      ({ url }) => {
+        if (url.startsWith('http://b')) return http(404)
+        if (url.startsWith('http://c')) return http(503)
+        return failures++ ? Response.json(['ok']) : lostReply()
+      },
+      async () => [await balances(), await balances()]
+    )
+    // Every node answers 404: the endpoint is wrong
+    const wrong = await withNodes(
+      () => http(404),
+      async (calls) => (await message(balances())).startsWith('HTTP 404') && calls.length === 3
+    )
+    // Only node a serves the API; the 503 of the others must not hide its answer
+    const missing = await withNodes(
+      ({ url }) => (url.startsWith('http://a') ? http(404, 'no such row') : http(503)),
+      () => message(balances())
+    )
+    return (
+      isDeepStrictEqual(recovered, [['ok'], ['ok']]) && wrong && missing.endsWith('no such row')
+    )
+  })
+
+  await runTest('callWithQuorum() accepts falsy results and reports node errors', async () => {
+    for (const result of [null, 0, false]) {
+      const agreed = await withNodes(
+        () => ({ result }),
+        () => callWithQuorum('x.y')
+      )
+      if (agreed !== result) return false
+    }
+    const failed = await withNodes(
+      () => ({ error: 'Invalid parameters' }),
+      () => message(callWithQuorum('x.y'))
+    )
+    const differing = await withNodes(
+      (_, count) => (count ? { result: count } : { error: 'Invalid parameters' }),
+      () => message(callWithQuorum('x.y'))
+    )
+    // A lost reply is not asked for again from the same node
+    const askedOnce = await withNodes(
+      (_, count) => (count ? { result: 1 } : lostReply()),
+      async (calls) => {
+        await callWithQuorum('x.y')
+        return new Set(calls.map(({ url }) => url)).size === calls.length
+      }
+    )
+    return failed === 'Invalid parameters' && differing === 'No more nodes available.' && askedOnce
+  })
+
+  await runTest('Streams leave a node that is stuck on an old block', () => {
+    let stuckNode: string
+    // The stuck node answers the two streams together, so both give up on it at the same moment
+    let pair = Promise.withResolvers<void>()
+    return withNodes(
+      async ({ url }, count) => {
+        stuckNode ??= url
+        if (count > 200) throw new Error('still on the stuck node')
+        if (url === stuckNode) {
+          const { promise, resolve } = pair
+          if (count % 2) {
+            resolve()
+            pair = Promise.withResolvers<void>()
+          }
+          await promise
+        }
+        // The other nodes follow the chain, one block every 3 seconds
+        const last_irreversible_block_num = url === stuckNode ? 100 : Math.floor(clock / 3000)
+        return { result: { last_irreversible_block_num } }
+      },
+      async () => {
+        const from = Math.floor(clock / 3000)
+        const follow = async () => {
+          const nums: number[] = []
+          for await (const num of streamBlockNumbers({ from, to: from + 5 })) nums.push(num)
+          return nums.length === 6 && nums.every((num, i) => num === from + i)
+        }
+        // With two nodes, streams that both skip one would land on the stuck node again
+        return (await Promise.all([follow(), follow()])).every(Boolean)
+      },
+      ['http://a', 'http://b']
     )
   })
 
