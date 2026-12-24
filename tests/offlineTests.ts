@@ -1,4 +1,4 @@
-import { inspect, isDeepStrictEqual } from 'node:util'
+import { isDeepStrictEqual } from 'node:util'
 import {
   Transaction,
   PrivateKey,
@@ -662,14 +662,6 @@ export const offlineTests = async () => {
     } finally {
       config.address_prefix = address_prefix
     }
-  })
-
-  await runTest('Logging a PrivateKey does not expose it', () => {
-    const masked = 'PrivateKey: 5JdeC9...BsQnsw'
-    return (
-      inspect({ testKey }) === `{ testKey: ${masked} }` &&
-      JSON.stringify({ testKey }) === `{"testKey":"${masked}"}`
-    )
   })
 
   await runTest('Keys that are too long or have the wrong size are rejected', () => {

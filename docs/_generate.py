@@ -557,12 +557,11 @@ const posting = PrivateKey.fromLogin('alice', 'master-password', 'posting')</cod
     <tr><td><code>createPublic</code></td><td>optional prefix</td><td>PublicKey</td></tr>
     <tr><td><code>sign</code></td><td>32-byte hash, else it throws</td><td>Signature</td></tr>
     <tr><td><code>toString</code></td><td>none</td><td>WIF string</td></tr>
-    <tr><td><code>inspect</code> / <code>toJSON</code></td><td>none</td><td>Masked WIF, safe to log</td></tr>
+    <tr><td><code>inspect</code></td><td>none</td><td>Masked WIF, safe to log</td></tr>
     <tr><td><code>getSharedSecret</code></td><td>PublicKey</td><td>64-byte secret, used for memo encryption</td></tr>
   </tbody>
 </table>
 <p><code>fromLogin</code> roles are <code>owner</code>, <code>active</code> (the default), <code>posting</code>, and <code>memo</code>. The seed is <code>username + role + password</code>, the same as Hive wallets use.</p>
-<p><code>JSON.stringify</code> and Node's <code>console.log</code> show a key masked; browser consoles do not. To store a key, use <code>toString()</code>.</p>
 <h2>PublicKey</h2>
 <p>A public key string starts with the address prefix, <code>STM</code> by default.</p>
 <pre><code>import { PublicKey } from 'hive-tx'
@@ -990,7 +989,7 @@ PAGES["migrate"] = (
   <li><strong>Node.js:</strong> version 22 or later is required.</li>
   <li><strong>Broadcast:</strong> if a node may have accepted the transaction, <code>broadcast</code> throws an <code>Error</code> that says the outcome is unknown, not an <code>RPCError</code>. Sending the same transaction from a second object throws the chain's duplicate error. See <a href="transactions.html">Transactions</a>.</li>
   <li><strong>Signing:</strong> missing fields, numbers out of range, amounts without exact decimals, and control characters throw. <code>addOperation</code> throws after <code>sign</code>.</li>
-  <li><strong>Keys:</strong> <code>sign</code> and <code>verify</code> throw unless they get a 32-byte hash. <code>JSON.stringify</code> of a <code>PrivateKey</code> is masked; store <code>toString()</code>.</li>
+  <li><strong>Keys:</strong> <code>sign</code> and <code>verify</code> throw unless they get a 32-byte hash.</li>
   <li><strong>REST:</strong> <code>callREST</code> throws on every HTTP error instead of returning its body.</li>
   <li><strong>Conversions:</strong> <code>hiveToHbd</code> and the others throw if the amount is in another currency.</li>
   <li><strong>Types:</strong> <code>key</code> is required in <code>WitnessProps</code>, <code>custom.data</code> is a hex string, and operations from streams are <code>ChainOperation</code>, with string amounts, keys, and dates.</li>
@@ -1111,8 +1110,7 @@ TransactionStatus = {
     <tr><td><code>sign(hash)</code></td><td><code>Uint8Array</code> → <code>Signature</code></td></tr>
     <tr><td><code>createPublic(prefix?)</code></td><td><code>PublicKey</code></td></tr>
     <tr><td><code>getSharedSecret(publicKey)</code></td><td><code>Uint8Array</code> (64 bytes)</td></tr>
-    <tr><td><code>toString()</code></td><td>WIF</td></tr>
-    <tr><td><code>inspect()</code> / <code>toJSON()</code></td><td>Masked WIF</td></tr>
+    <tr><td><code>toString()</code> / <code>inspect()</code></td><td>WIF / masked WIF</td></tr>
   </tbody>
 </table>
 <h2>PublicKey</h2>

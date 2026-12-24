@@ -65,7 +65,7 @@
   <li><strong>Node.js:</strong> version 22 or later is required.</li>
   <li><strong>Broadcast:</strong> if a node may have accepted the transaction, <code>broadcast</code> throws an <code>Error</code> that says the outcome is unknown, not an <code>RPCError</code>. Sending the same transaction from a second object throws the chain's duplicate error. See <a href="transactions.html">Transactions</a>.</li>
   <li><strong>Signing:</strong> missing fields, numbers out of range, amounts without exact decimals, and control characters throw. <code>addOperation</code> throws after <code>sign</code>.</li>
-  <li><strong>Keys:</strong> <code>sign</code> and <code>verify</code> throw unless they get a 32-byte hash. <code>JSON.stringify</code> of a <code>PrivateKey</code> is masked; store <code>toString()</code>.</li>
+  <li><strong>Keys:</strong> <code>sign</code> and <code>verify</code> throw unless they get a 32-byte hash.</li>
   <li><strong>REST:</strong> <code>callREST</code> throws on every HTTP error instead of returning its body.</li>
   <li><strong>Conversions:</strong> <code>hiveToHbd</code> and the others throw if the amount is in another currency.</li>
   <li><strong>Types:</strong> <code>key</code> is required in <code>WitnessProps</code>, <code>custom.data</code> is a hex string, and operations from streams are <code>ChainOperation</code>, with string amounts, keys, and dates.</li>

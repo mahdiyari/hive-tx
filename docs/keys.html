@@ -78,12 +78,11 @@ const posting = PrivateKey.fromLogin('alice', 'master-password', 'posting')</cod
     <tr><td><code>createPublic</code></td><td>optional prefix</td><td>PublicKey</td></tr>
     <tr><td><code>sign</code></td><td>32-byte hash, else it throws</td><td>Signature</td></tr>
     <tr><td><code>toString</code></td><td>none</td><td>WIF string</td></tr>
-    <tr><td><code>inspect</code> / <code>toJSON</code></td><td>none</td><td>Masked WIF, safe to log</td></tr>
+    <tr><td><code>inspect</code></td><td>none</td><td>Masked WIF, safe to log</td></tr>
     <tr><td><code>getSharedSecret</code></td><td>PublicKey</td><td>64-byte secret, used for memo encryption</td></tr>
   </tbody>
 </table>
 <p><code>fromLogin</code> roles are <code>owner</code>, <code>active</code> (the default), <code>posting</code>, and <code>memo</code>. The seed is <code>username + role + password</code>, the same as Hive wallets use.</p>
-<p><code>JSON.stringify</code> and Node's <code>console.log</code> show a key masked; browser consoles do not. To store a key, use <code>toString()</code>.</p>
 <h2>PublicKey</h2>
 <p>A public key string starts with the address prefix, <code>STM</code> by default.</p>
 <pre><code class="language-javascript">import { PublicKey } from 'hive-tx'

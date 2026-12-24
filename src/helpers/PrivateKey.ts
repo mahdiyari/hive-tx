@@ -160,16 +160,6 @@ export class PrivateKey {
     return `PrivateKey: ${key.slice(0, 6)}...${key.slice(-6)}`
   }
 
-  /** Masked, so that logging an object as JSON does not expose the key */
-  toJSON(): string {
-    return this.inspect()
-  }
-
-  /** What `console.log` prints in Node.js */
-  [Symbol.for('nodejs.util.inspect.custom')](): string {
-    return this.inspect()
-  }
-
   /**
    * Computes a shared secret using ECDH key exchange for memo encryption.
    * The shared secret is used as a key for AES encryption/decryption.
