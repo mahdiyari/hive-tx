@@ -93,7 +93,7 @@ const ok = pub.verify(messageHash, signature)</code></pre>
 <table>
   <thead><tr><th>Method</th><th>Does</th></tr></thead>
   <tbody>
-    <tr><td><code>from</code> / <code>fromString</code></td><td>Parses a public key string.</td></tr>
+    <tr><td><code>from</code> / <code>fromString</code></td><td>Parses a public key string. Throws if its checksum does not match, so a mistyped key is rejected.</td></tr>
     <tr><td><code>verify</code></td><td>Returns true if the signature (object or hex) matches the 32-byte hash.</td></tr>
     <tr><td><code>toString</code> / <code>toJSON</code></td><td>Returns the key string with its prefix.</td></tr>
   </tbody>

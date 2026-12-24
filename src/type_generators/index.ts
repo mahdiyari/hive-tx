@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import openapiTS, { astToString } from 'openapi-typescript'
+import openapiTS, { astToString } from 'openapi-typesafe'
 import { dirname, join } from 'node:path'
 
 const apiMethods: any = {

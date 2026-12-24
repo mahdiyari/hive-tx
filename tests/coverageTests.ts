@@ -25,6 +25,7 @@ import {
 const testPrivateKey = '5JdeC9P7Pbd1uGdFVEsJ41EkEnADbbHGq6p1BwFxm6txNBsQnsw'
 const testPublicKey = 'STM8m5UgaFAAYQRuaNejYdS8FVLVp9Ss3K1qAVk5de6F8s3HnVbvA'
 const testUsername = 'testuser'
+const nullKey = 'STM1111111111111111111111111111111114T1Anm'
 
 export const coverageTests = async () => {
   console.log('Running coverage tests...\n')
@@ -146,6 +147,12 @@ export const coverageTests = async () => {
     const message = new Uint8Array(32).fill(0)
     const sig = privKey.sign(message)
     return pubKey.verify(message, sig)
+  })
+
+  await runTest('PublicKey.verify (wrong-length key is false, not a throw)', () => {
+    const message = new Uint8Array(32).fill(0)
+    const sig = PrivateKey.fromString(testPrivateKey).sign(message)
+    return [0, 32, 34].every((len) => !new PublicKey(new Uint8Array(len)).verify(message, sig))
   })
 
   await runTest('PublicKey.toString', () => {
@@ -740,6 +747,55 @@ export const coverageTests = async () => {
     const paddedSig = signature.padEnd(130, '0')
     const signed = trx.addSignature(paddedSig)
     return signed.signatures.includes(paddedSig)
+  })
+
+  await runTest('PublicKey.fromString rejects a mistyped or cut-off key', () => {
+    const swapped = testPublicKey.replace('m5U', 'mU5')
+    const badNull = nullKey.replace('4T1Anm', '4T1Ann')
+    return (
+      [swapped, testPublicKey.slice(0, -1), badNull, 'STM', 'STM1', 'STMabc', ''].every((key) =>
+        throws(() => PublicKey.fromString(key))
+      ) && throws(() => Memo.encode(testPrivateKey, swapped, '#hi'))
+    )
+  })
+
+  await runTest('Null key parses and serializes to 33 zero bytes in every form', () => {
+    const parsed = PublicKey.fromString(nullKey)
+    const digest = (key: string | PublicKey) =>
+      new Transaction({
+        transaction: {
+          ref_block_num: 1,
+          ref_block_prefix: 2,
+          expiration: '2030-01-01T00:00:00',
+          operations: [
+            [
+              'witness_update',
+              {
+                owner: 'a',
+                url: '',
+                block_signing_key: key,
+                props: {
+                  account_creation_fee: '3.000 HIVE',
+                  maximum_block_size: 65536,
+                  hbd_interest_rate: 0
+                },
+                fee: '0.000 HIVE'
+              }
+            ]
+          ],
+          extensions: [],
+          signatures: []
+        }
+      }).digest().txId
+    return (
+      parsed.toString() === nullKey &&
+      [nullKey, parsed, null].every((new_signing_key) => {
+        const [, op] = utils.buildWitnessSetProperties('a', { key: testPublicKey, new_signing_key })
+        return op.props.some(([name, hex]) => name === 'new_signing_key' && hex === '00'.repeat(33))
+      }) &&
+      digest(parsed) === digest(nullKey) &&
+      digest(testPublicKey) !== digest(nullKey)
+    )
   })
 
   await runTest('Prebuilt transactions reject dates nodes cannot parse ("Z", Date)', () => {

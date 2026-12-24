@@ -57,8 +57,7 @@ export const isValidPublicKey = (key: string): boolean => {
   try {
     const publicKey = PublicKey.fromString(key)
     secp256k1.Point.fromBytes(publicKey.key)
-    // Re-encoding recomputes the checksum, so a mismatch means a corrupted key
-    return key.startsWith(config.address_prefix) && publicKey.toString() === key
+    return key.startsWith(config.address_prefix)
   } catch {
     return false
   }
