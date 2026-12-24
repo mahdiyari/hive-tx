@@ -212,9 +212,7 @@ export const operations = {
   escrow_rejected: 90,
   proxy_cleared: 91,
   declined_voting_rights: 92,
-  // Other names of the same operations: old ones, and the HF29 one that some nodes already use
-  sps_fund: 67,
-  sps_convert: 74,
+  // HF29 name of id 37, which some nodes already use
   delegate_rc: 37
 }
 

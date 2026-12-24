@@ -992,6 +992,7 @@ PAGES["migrate"] = (
   <li><strong>Keys:</strong> <code>sign</code> and <code>verify</code> throw unless they get a 32-byte hash.</li>
   <li><strong>REST:</strong> <code>callREST</code> throws on every HTTP error instead of returning its body.</li>
   <li><strong>Conversions:</strong> <code>hiveToHbd</code> and the others throw if the amount is in another currency.</li>
+  <li><strong>Operation names:</strong> in <code>utils.operations</code>, <code>sps_fund</code> is now <code>dhf_funding</code>, and <code>sps_convert</code> is now <code>dhf_conversion</code>, as nodes call them.</li>
   <li><strong>Types:</strong> <code>key</code> is required in <code>WitnessProps</code>, <code>custom.data</code> is a hex string, and operations from streams are <code>ChainOperation</code>, with string amounts, keys, and dates.</li>
 </ul>
 <h2>From v6 to v7</h2>

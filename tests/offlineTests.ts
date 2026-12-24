@@ -881,11 +881,8 @@ export const offlineTests = async () => {
   )
 
   await runTest('utils.operations knows the current operation names', () => {
-    const { dhf_funding, dhf_conversion, delegate_rc, sps_fund, sps_convert } = utils.operations
-    return (
-      isDeepStrictEqual([dhf_funding, dhf_conversion, delegate_rc], [67, 74, 37]) &&
-      isDeepStrictEqual([sps_fund, sps_convert], [67, 74])
-    )
+    const { dhf_funding, dhf_conversion, delegate_rc } = utils.operations
+    return isDeepStrictEqual([dhf_funding, dhf_conversion, delegate_rc], [67, 74, 37])
   })
 
   await runTest('Operations and witness props are typed as they are used', () => {
