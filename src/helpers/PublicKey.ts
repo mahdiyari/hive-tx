@@ -25,7 +25,7 @@ export class PublicKey {
    * Creates a PublicKey from a string representation.
    * @param wif Public key string (e.g., "STM8m5UgaFAAYQRuaNejYdS8FVLVp9Ss3K1qAVk5de6F8s3HnVbvA")
    * @returns New PublicKey instance
-   * @throws Error if the key format is invalid
+   * @throws Error if the key format is invalid or the checksum does not match
    */
   static fromString(wif: string): PublicKey {
     const { key, prefix } = decodePublic(wif)
@@ -55,6 +55,8 @@ export class PublicKey {
     if (typeof signature === 'string') {
       signature = Signature.from(signature)
     }
+    // fromString does not check the length, and noble throws on a wrong one
+    if (this.key.length !== 33 && this.key.length !== 65) return false
     return secp256k1.verify(signature.data, message, this.key, {
       prehash: false,
       format: 'compact'
@@ -96,6 +98,10 @@ const decodePublic = (encodedKey: string) => {
   const prefix = encodedKey.slice(0, 3)
   encodedKey = encodedKey.slice(3)
   const buffer = decodeBase58(encodedKey)
-  const key = buffer.subarray(0, buffer.length - 4)
+  const key = buffer.subarray(0, -4)
+  const checksum = ripemd160(key).subarray(0, 4)
+  if (checksum.some((byte, i) => byte !== buffer[key.length + i])) {
+    throw new Error('Public key checksum mismatch')
+  }
   return { key: key as Uint8Array, prefix }
 }
