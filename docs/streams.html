@@ -60,7 +60,7 @@
         <p class="lead">streamBlocks, streamBlockNumbers, and streamOperations follow the chain's irreversible blocks, in order, with no gaps or duplicates.</p>
         
 <p>Streams read only irreversible blocks, so you never see a block that later disappears in a fork. Hive blocks become irreversible within seconds, so streams run close to real time.</p>
-<p>All three are async generators. They catch up on past blocks in batches of 20, then poll every second. <code>break</code> stops a stream. If every node fails, the stream throws.</p>
+<p>All three are async generators. They catch up on past blocks in batches of 20, then poll every second. <code>break</code> stops a stream. If every node fails, the stream throws. If a node keeps answering but has no new block for about 30 seconds, the stream moves to the next node.</p>
 <table>
   <thead><tr><th>Option</th><th>Default</th><th>Meaning</th></tr></thead>
   <tbody>

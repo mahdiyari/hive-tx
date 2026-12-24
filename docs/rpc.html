@@ -71,10 +71,10 @@ const props = await callRPC('condenser_api.get_dynamic_global_properties')</code
     <tr><td><code>method</code></td><td>required</td><td>API method name</td></tr>
     <tr><td><code>params</code></td><td><code>[]</code></td><td>Array or object</td></tr>
     <tr><td><code>timeout</code></td><td><code>config.timeout</code></td><td>Per request, in milliseconds</td></tr>
-    <tr><td><code>retry</code></td><td><code>config.retry</code></td><td>How many other nodes to try after a failure</td></tr>
+    <tr><td><code>retry</code></td><td><code>config.retry</code></td><td>How many more times to try after a failure</td></tr>
   </tbody>
 </table>
-<p>When a node times out or fails, the call moves to the next URL in <code>config.nodes</code>. A Hive <code>RPCError</code> is not retried, because every node would give the same answer. Method names are in the <a href="https://developers.hive.io/apidefinitions/">Hive API definitions</a>.</p>
+<p>When a node times out or fails, the call moves to the next URL in <code>config.nodes</code>. After every node has failed, it waits a second before the next round. A Hive <code>RPCError</code> is not retried, because every node would give the same answer, unless it reports a fault of that node, such as a busy database, a missing API, or a proxy error. Method names are in the <a href="https://developers.hive.io/apidefinitions/">Hive API definitions</a>.</p>
 <h2>callRPCBatch</h2>
 <p>Calls one method many times in a single JSON-RPC batch request. Pass one params entry per call; results come back in the same order. Failover, <code>timeout</code>, and <code>retry</code> work like <code>callRPC</code>. If any call in the batch fails with a Hive error, it throws <code>RPCError</code>.</p>
 <pre><code class="language-javascript">import { callRPCBatch } from 'hive-tx'
@@ -86,7 +86,7 @@ const blocks = await callRPCBatch('condenser_api.get_block', [[1], [2], [3]])</c
 <pre><code class="language-javascript">import { callWithQuorum } from 'hive-tx'
 
 const accounts = await callWithQuorum('condenser_api.get_accounts', [['alice']], 2)</code></pre>
-<p>The default quorum is 2, and it cannot exceed <code>config.nodes.length</code>.</p>
+<p>The default quorum is 2, and it cannot exceed <code>config.nodes.length</code>. Each node is asked once. If too few agree, it throws; when every node that answered returned an error, it throws an <code>RPCError</code> with that error.</p>
 <div class="callout note">
   <strong>Note</strong>
   Quorum compares results; it does not check head-block lag. Nodes a block apart can disagree on fast-changing data.
@@ -101,7 +101,7 @@ const balance = await callREST(
   { 'account-name': 'alice' }
 )</code></pre>
 <p>APIs: <code>balance</code>, <code>hafah</code>, <code>hafbe</code>, <code>hivemind</code>, <code>hivesense</code>, <code>reputation</code>, <code>nft-tracker</code>, <code>hafsql</code>, and <code>status</code>. TypeScript checks the endpoint, its parameters, and the response for each one.</p>
-<p>Fields named in the path, like <code>{account-name}</code>, fill the path; the rest become query parameters, and arrays repeat the key.</p>
+<p>Fields named in the path, like <code>{account-name}</code>, fill the path; the rest become query parameters, and arrays repeat the key. <code>undefined</code> values are left out.</p>
 <table>
   <thead><tr><th>Parameter</th><th>Default</th><th>Meaning</th></tr></thead>
   <tbody>
@@ -109,10 +109,10 @@ const balance = await callREST(
     <tr><td><code>endpoint</code></td><td>required</td><td>Endpoint path, with <code>{placeholders}</code></td></tr>
     <tr><td><code>params</code></td><td>none</td><td>Path and query values</td></tr>
     <tr><td><code>timeout</code></td><td><code>config.timeout</code></td><td>Per request, in milliseconds</td></tr>
-    <tr><td><code>retry</code></td><td><code>config.retry</code></td><td>How many other nodes to try after a failure</td></tr>
+    <tr><td><code>retry</code></td><td><code>config.retry</code></td><td>How many more times to try after a failure</td></tr>
   </tbody>
 </table>
-<p>Network errors, timeouts, and HTTP 5xx move to the next REST node. HTTP 404 throws at once without failover, because it usually means a wrong endpoint or parameter.</p>
+<p>HTTP 400, for example for an account that does not exist, throws at once with the node's message. Network errors, timeouts, and other HTTP errors move to the next REST node. HTTP 404 also does, because many nodes lack some APIs, such as <code>hafsql</code>; it throws once every node has answered 404, or once the retries run out if any node answered 404.</p>
 <h2>RPCError</h2>
 <p><code>RPCError</code> has <code>message</code>, <code>code</code>, and optional <code>data</code> from the node.</p>
 <pre><code class="language-javascript">import { callRPC, RPCError } from 'hive-tx'
@@ -121,7 +121,7 @@ try {
   await callRPC('condenser_api.get_accounts', [['alice']])
 } catch (e) {
   if (e instanceof RPCError) console.log(e.code, e.message, e.data)
-  else throw e // every node failed
+  else throw e // no node could answer
 }</code></pre>
 <p>To follow new blocks and operations, see <a href="streams.html">Streams</a>.</p>
 

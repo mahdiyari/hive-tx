@@ -132,12 +132,16 @@ console.log(result.status)
 try {
   await tx.broadcast()
 } catch (e) {
-  if (e instanceof RPCError) {
+  if (e instanceof RPCError && e.message.includes('Duplicate transaction check failed')) {
+    console.log('Already sent') // the chain has a transaction with this exact id
+  } else if (e instanceof RPCError) {
     console.log('Rejected by the chain:', e.message) // e.g. missing required posting authority
   } else {
-    throw e // every node failed
+    // Unknown outcome: it may be on the chain, so do not build a new transaction yet
+    console.log((await tx.checkStatus()).status)
   }
 }</code></pre>
+<p><a href="transactions.html">Transactions</a> explains when it is safe to pay again.</p>
 <h2>JSON-RPC</h2>
 <pre><code class="language-javascript">import { callRPC } from 'hive-tx'
 

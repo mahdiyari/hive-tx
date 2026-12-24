@@ -72,17 +72,18 @@ const posting = PrivateKey.fromLogin('alice', 'master-password', 'posting')</cod
   <tbody>
     <tr><td><code>from</code></td><td>WIF string or 32-byte <code>Uint8Array</code></td><td>PrivateKey</td></tr>
     <tr><td><code>fromString</code></td><td>WIF string</td><td>PrivateKey</td></tr>
-    <tr><td><code>fromSeed</code></td><td>UTF-8 string, hex string, or bytes</td><td>Key from the SHA-256 of the seed</td></tr>
+    <tr><td><code>fromSeed</code></td><td>UTF-8 string, hex string, or bytes</td><td>Key from the SHA-256 of the seed. Text made only of hex digit pairs, such as <code>'123456'</code>, is read as hex.</td></tr>
     <tr><td><code>fromLogin</code></td><td>username, password, role</td><td>Hive login key for that role</td></tr>
     <tr><td><code>randomKey</code></td><td>none</td><td>New random key</td></tr>
     <tr><td><code>createPublic</code></td><td>optional prefix</td><td>PublicKey</td></tr>
-    <tr><td><code>sign</code></td><td>32-byte hash</td><td>Signature</td></tr>
+    <tr><td><code>sign</code></td><td>32-byte hash, else it throws</td><td>Signature</td></tr>
     <tr><td><code>toString</code></td><td>none</td><td>WIF string</td></tr>
-    <tr><td><code>inspect</code></td><td>none</td><td>Masked WIF, safe to log</td></tr>
+    <tr><td><code>inspect</code> / <code>toJSON</code></td><td>none</td><td>Masked WIF, safe to log</td></tr>
     <tr><td><code>getSharedSecret</code></td><td>PublicKey</td><td>64-byte secret, used for memo encryption</td></tr>
   </tbody>
 </table>
 <p><code>fromLogin</code> roles are <code>owner</code>, <code>active</code> (the default), <code>posting</code>, and <code>memo</code>. The seed is <code>username + role + password</code>, the same as Hive wallets use.</p>
+<p><code>JSON.stringify</code> and Node's <code>console.log</code> show a key masked; browser consoles do not. To store a key, use <code>toString()</code>.</p>
 <h2>PublicKey</h2>
 <p>A public key string starts with the address prefix, <code>STM</code> by default.</p>
 <pre><code class="language-javascript">import { PublicKey } from 'hive-tx'
@@ -94,7 +95,7 @@ const ok = pub.verify(messageHash, signature)</code></pre>
   <thead><tr><th>Method</th><th>Does</th></tr></thead>
   <tbody>
     <tr><td><code>from</code> / <code>fromString</code></td><td>Parses a public key string. Throws if its checksum does not match, so a mistyped key is rejected.</td></tr>
-    <tr><td><code>verify</code></td><td>Returns true if the signature (object or hex) matches the 32-byte hash.</td></tr>
+    <tr><td><code>verify</code></td><td>Returns true if the signature (object or hex) matches the 32-byte hash, and false for a wrong or malformed signature. Throws if the hash is not 32 bytes.</td></tr>
     <tr><td><code>toString</code> / <code>toJSON</code></td><td>Returns the key string with its prefix.</td></tr>
   </tbody>
 </table>

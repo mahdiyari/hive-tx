@@ -73,9 +73,11 @@ const encrypted = Memo.encode(senderMemoKey, 'STM...recipient-memo-public-key', 
 <p>To encrypt by account name, use <code>encodeForAccount</code>; it looks up the recipient's memo key:</p>
 <pre><code class="language-javascript">const encrypted = await Memo.encodeForAccount(senderMemoKey, 'bob', '#Hello')</code></pre>
 <p>Put the result in a transfer's <code>memo</code> field.</p>
+<p><code>encodeForAccount</code> trusts one node for the memo key, and a dishonest node could send its own to read the memo. If that matters, get the account with <a href="rpc.html"><code>callWithQuorum</code></a> and pass its <code>memo_key</code> to <code>Memo.encode</code>.</p>
 <h2>Decrypt</h2>
 <pre><code class="language-javascript">const recipientMemoKey = PrivateKey.from('5J...recipient-memo-key')
 const text = Memo.decode(recipientMemoKey, encryptedMemo) // starts with '#'</code></pre>
+<p>It throws if the key is wrong or the memo is damaged, so catch errors when you read memos that others sent. Decoding time grows with the square of the length: memos on the chain are at most 2048 bytes, but limit the length yourself if memos come from elsewhere.</p>
 <div class="callout caution">
   <strong>Caution</strong>
   Memos use AES-CBC with a key shared between the two memo keys. The memo key is separate from the posting and active keys; do not use those to encrypt.

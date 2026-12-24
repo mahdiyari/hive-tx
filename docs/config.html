@@ -81,7 +81,7 @@ config.retry = 3</code></pre>
 <p>Calls go to the current node and move down the list on failure, wrapping around at the end; they stay on the node that worked. Put your preferred node first. For a testnet, set <code>chain_id</code>, <code>address_prefix</code>, and <code>nodes</code> to the testnet's values; changes apply to the next call and signature.</p>
 <div class="callout caution">
   <strong>Caution</strong>
-  <code>config</code> is global to the process. Set it once at startup; changing <code>config.nodes</code> while calls are in flight can send them to the wrong node.
+  <code>config</code> is global to the process. Set it once at startup; calls already in flight keep using the old node list.
 </div>
 
         <p class="footer-note">hive-tx is MIT licensed.</p>

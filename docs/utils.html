@@ -73,7 +73,7 @@ await utils.getEffectiveVests('alice')  // own + received - delegated - this wee
 <pre><code class="language-javascript">await utils.vestsToHP('1000.000000 VESTS')  // HIVE
 await utils.hpToVests(100)                  // VESTS
 utils.parseAsset('1.000 HIVE')              // { amount: 1, symbol: 'HIVE' }</code></pre>
-<p><code>parseAsset</code> also reads the <code>{ amount, precision, nai }</code> format of <code>database_api</code>.</p>
+<p><code>parseAsset</code> also reads the <code>{ amount, precision, nai }</code> format of <code>database_api</code>. The conversion helpers here and below take a number or an asset, and throw if the asset is in another currency.</p>
 <h2>Prices and interest</h2>
 <pre><code class="language-javascript">await utils.hiveToHbd(10)          // HBD, at the witnesses' median price
 await utils.hbdToHive('10.000 HBD')
@@ -114,6 +114,18 @@ const tx = new Transaction()
 await tx.addOperation(...(await utils.grantAccountAuthority('alice', 'myapp')))
 // also: revokeAccountAuthority('alice', 'myapp')</code></pre>
 <p>An app counts only if its weight reaches the threshold, so it can sign alone. <code>grantAccountAuthority</code> gives it the threshold weight unless you pass one. <code>revokeAccountAuthority</code> throws if the authority could no longer sign afterwards.</p>
+<p>The operation replaces the whole authority, so two operations built from the same account undo each other: the second one brings a revoked app back. To make several changes at once, build each one on the result of the last, and add only the final operation:</p>
+<pre><code class="language-javascript">import { callWithQuorum, utils } from 'hive-tx'
+
+const [account] = await callWithQuorum('condenser_api.get_accounts', [['alice']])
+const [, revoked] = await utils.revokeAccountAuthority(account, 'oldapp')
+const operation = await utils.grantAccountAuthority({ ...account, posting: revoked.posting }, 'newapp')
+await tx.addOperation(...operation)</code></pre>
+<p>In separate transactions, wait for the first with <code>broadcast(true)</code> before you build the second.</p>
+<div class="callout caution">
+  <strong>Caution</strong>
+  With an account name, these helpers trust one node, and the user signs whatever authority it returned. A dishonest node could add its own key. Pass an account from <code>callWithQuorum</code>, as above, always for the active authority.
+</div>
 <h2>Login signatures</h2>
 <p>To prove a user controls an account, have them sign a message with Hive Keychain's <code>requestSignBuffer</code>, Hivesigner, or <code>signMessage</code>, then check it on your server.</p>
 <pre><code class="language-javascript">await utils.verifyMessage('alice', message, signature)            // posting key
@@ -121,7 +133,7 @@ await utils.verifyMessage('alice', message, signature, 'active')  // active key
 
 const signature = utils.signMessage(message, PrivateKey.from('5J...posting-key'))
 await utils.getKeyRole('alice', publicKey)  // 'owner' | 'active' | 'posting' | 'memo' | null</code></pre>
-<p>Keep the message on your server with a one-time value, and accept each signature once. The key must be able to sign alone for that authority. <code>getKeyRole</code> tells which role a key holds, for logins with a private key or a master password.</p>
+<p>Keep the message on your server with a one-time value, and accept each <strong>message</strong> once. Do not track used signatures instead: one signature can be written in several valid ways, so a copy could be used again. If the account comes from a request, check that it is a string: <code>verifyMessage</code> also takes an account object, and a client could send one that lists its own key. With a name, it trusts one node; pass an account from <code>callWithQuorum</code> where that matters. The key must be able to sign alone for that authority. <code>getKeyRole</code> tells which role a key holds, for logins with a private key or a master password.</p>
 <h2>Image uploads</h2>
 <p>images.hive.blog takes an image signed with the uploader's posting key. <code>signImage</code> makes that signature.</p>
 <pre><code class="language-javascript">import { readFile } from 'node:fs/promises'
@@ -199,7 +211,7 @@ const history = await callRPC('condenser_api.get_account_history', [
 })
 const tx = new Transaction()
 await tx.addOperation(...operation)</code></pre>
-<p><code>key</code> is required and must be the witness's current signing public key. Sign with the matching private key.</p>
+<p><code>key</code> is required and must be the witness's current signing public key. Sign with the matching private key. Properties that are left out or <code>undefined</code> keep their current value.</p>
 
         <p class="footer-note">hive-tx is MIT licensed.</p>
       </article>

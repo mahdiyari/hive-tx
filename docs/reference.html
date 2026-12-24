@@ -80,6 +80,7 @@
 
 import type {
   Operation,
+  ChainOperation,  // an Operation as nodes return it: assets, keys, and dates are strings
   OperationName,
   OperationBody,
   TransactionType,
@@ -123,7 +124,8 @@ TransactionStatus = {
     <tr><td><code>sign(hash)</code></td><td><code>Uint8Array</code> → <code>Signature</code></td></tr>
     <tr><td><code>createPublic(prefix?)</code></td><td><code>PublicKey</code></td></tr>
     <tr><td><code>getSharedSecret(publicKey)</code></td><td><code>Uint8Array</code> (64 bytes)</td></tr>
-    <tr><td><code>toString()</code> / <code>inspect()</code></td><td>WIF / masked WIF</td></tr>
+    <tr><td><code>toString()</code></td><td>WIF</td></tr>
+    <tr><td><code>inspect()</code> / <code>toJSON()</code></td><td>Masked WIF</td></tr>
   </tbody>
 </table>
 <h2>PublicKey</h2>

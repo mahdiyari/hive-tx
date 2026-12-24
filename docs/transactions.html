@@ -73,8 +73,10 @@ const txLong = new Transaction({ expiration: 120_000 })</code></pre>
   amount: '1.000 HIVE',
   memo: 'payment'
 })</code></pre>
+<p>A missing field (other than <code>json_metadata</code>, <code>posting_json_metadata</code>, and <code>extensions</code>), a number out of range, or an amount without its exact decimals (<code>'1.000 HIVE'</code>, not <code>'1 HIVE'</code>) throws when the transaction is signed. Ids such as <code>orderid</code> and <code>requestid</code> go up to 4294967295, so <code>Date.now()</code> does not fit; use <code>Math.floor(Date.now() / 1000)</code>.</p>
 <h2>Sign</h2>
-<p><code>sign</code> takes one <code>PrivateKey</code> or an array, appends the signatures, and returns the transaction. Call <code>addOperation</code> first; signing an empty transaction throws.</p>
+<p><code>sign</code> takes one <code>PrivateKey</code> or an array, appends the signatures, and returns the transaction. Call <code>addOperation</code> first; signing an empty transaction throws. After signing, <code>addOperation</code> throws: create a new <code>Transaction</code> for the next operation.</p>
+<p><code>sign</code> also throws if a text field has a control character other than a tab or line break, or half of an emoji (cut with <code>slice</code>, for example), because nodes misread those.</p>
 <pre><code class="language-javascript">tx.sign(privateKey)
 tx.sign([postingKey, activeKey])</code></pre>
 <h2>Broadcast</h2>
@@ -84,27 +86,40 @@ const confirmed = await tx.broadcast(true)</code></pre>
   <thead><tr><th>Argument</th><th>Returns when</th></tr></thead>
   <tbody>
     <tr><td><code>false</code> (default)</td><td>A node accepts the transaction. <code>status</code> is <code>unknown</code>.</td></tr>
-    <tr><td><code>true</code></td><td>The transaction is in an irreversible block, or it expired.</td></tr>
+    <tr><td><code>true</code></td><td>The transaction is in an irreversible block, or it expired, or its status could not be found.</td></tr>
   </tbody>
 </table>
-<p>Broadcasting an unsigned transaction throws. If a retry hits a duplicate-transaction error, the library ignores it, because the first attempt went through.</p>
+<p>Broadcasting an unsigned transaction throws. For payments, use <code>broadcast(true)</code>: a node that is stuck on an old block also accepts transactions, but never puts them in a block.</p>
 <h2>Errors</h2>
-<p>If the chain rejects the transaction, for example for a missing authority, too little RC, or an invalid operation, <code>broadcast</code> throws <code>RPCError</code> with the node's message. Network failures move on to the next node; when every retry fails, the last network error is thrown.</p>
+<p>If the chain rejects the transaction, for example for a missing authority, too little RC, or an invalid operation, <code>broadcast</code> throws <code>RPCError</code> with the node's message.</p>
+<p>One <code>RPCError</code> is not a rejection: "Duplicate transaction check failed" means a transaction with this exact id was already accepted. If you are resending a saved transaction, it went through; call <code>checkStatus()</code> and do not pay again. If you meant to pay twice, see <a href="#identical-payments">Identical payments</a>.</p>
+<p>Any other error from sending means the outcome is unknown. A node may have accepted the transaction before its reply was lost, so later answers, such as "expired", do not prove that it failed. The message ends with the last answer, and <code>cause</code> has the original error.</p>
 <pre><code class="language-javascript">import { RPCError } from 'hive-tx'
 
 try {
   await tx.broadcast()
 } catch (e) {
-  if (e instanceof RPCError) console.log(e.message)
-  else throw e
+  if (!(e instanceof RPCError)) {
+    await tx.broadcast(true) // the same tx: it can only be applied once
+  } else if (e.message.includes('Duplicate transaction check failed')) {
+    console.log('Already sent:', (await tx.checkStatus()).status)
+  } else {
+    console.log('Rejected:', e.message)
+  }
 }</code></pre>
+<div class="callout caution">
+  <strong>Caution</strong>
+  After an unknown outcome, never build a new transaction for the same payment until <code>checkStatus()</code> returns <code>expired_irreversible</code>. Otherwise you can pay twice.
+</div>
+<h2 id="identical-payments">Identical payments</h2>
+<p>Two transactions with the same operations, built on the same block, have the same id, and the chain applies them once. The second <code>broadcast</code> then throws <code>RPCError</code> with "Duplicate transaction check failed". To pay the same amount to the same account twice, give each transfer its own memo or put both in one transaction. The library cannot always detect this: if the second broadcast had to retry, its duplicate error looks like its own first attempt, and it returns normally.</p>
 <h2>Check status</h2>
 <p><code>checkStatus</code> asks a node what happened to the transaction. <code>broadcast(true)</code> polls it for you.</p>
 <pre><code class="language-javascript">const { status } = await tx.checkStatus()</code></pre>
 <table>
   <thead><tr><th>Status</th><th>Meaning</th></tr></thead>
   <tbody>
-    <tr><td><code>unknown</code></td><td>The node has no record of it. From <code>broadcast()</code>, it means the call did not wait.</td></tr>
+    <tr><td><code>unknown</code></td><td>The node has no record of it. From <code>broadcast()</code>, it means the call did not wait; from <code>broadcast(true)</code>, that no final status was found.</td></tr>
     <tr><td><code>within_mempool</code></td><td>Received, not in a block yet.</td></tr>
     <tr><td><code>within_reversible_block</code></td><td>In a block that is not irreversible yet.</td></tr>
     <tr><td><code>within_irreversible_block</code></td><td>In an irreversible block. Final.</td></tr>
@@ -113,7 +128,7 @@ try {
     <tr><td><code>too_old</code></td><td>Older than the node tracks.</td></tr>
   </tbody>
 </table>
-<p><code>broadcast(true)</code> only returns <code>within_irreversible_block</code>, <code>expired_irreversible</code>, <code>too_old</code>, or <code>unknown</code> if the wait reaches the expiration.</p>
+<p><code>broadcast(true)</code> only returns <code>within_irreversible_block</code>, <code>expired_irreversible</code>, <code>too_old</code>, or <code>unknown</code> if a node accepted the transaction but its status could not be read, or was still not final 30 seconds after the expiration.</p>
 <h2>Digest and transaction id</h2>
 <pre><code class="language-javascript">const { digest, txId } = tx.digest()</code></pre>
 <p><code>digest</code> is the 32-byte hash that gets signed; use it to verify signatures. <code>txId</code> is the first 40 hex characters of the SHA-256 of the serialized transaction.</p>
