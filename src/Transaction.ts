@@ -12,7 +12,7 @@ import { ByteBuffer } from './helpers/ByteBuffer.js'
 import { Serializer } from './helpers/serializer.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { config } from './config.js'
-import { callRPC, RPCError } from './helpers/call.js'
+import { callRPC, isNodeFault, jsonRPCCall, RPCError, withRPCFailover } from './helpers/call.js'
 import { DigestData } from './types.js'
 import { sleep } from './helpers/sleep.js'
 import { cachedRPC } from './helpers/cachedRPC.js'
@@ -48,6 +48,9 @@ const withChainTimes = <O extends OperationName>(name: O, body: OperationBody<O>
   return copy as OperationBody<O>
 }
 
+/** An expiry becomes final only once a block past the expiration is irreversible */
+const EXPIRY_GRACE = 30_000
+
 interface TransactionOptions {
   transaction?: TransactionType | Transaction
   /**
@@ -62,7 +65,8 @@ export class Transaction {
 
   expiration: number = 60_000
 
-  private txId?: string
+  /** Id of the last broadcast a node may have accepted; for that id a duplicate error is success */
+  private sentTxId?: string
 
   constructor(options?: TransactionOptions) {
     if (options?.transaction) {
@@ -72,7 +76,7 @@ export class Transaction {
       } else {
         this.transaction = options.transaction
       }
-      this.txId = this.digest().txId
+      this.digest() // rejects a transaction that cannot be serialized
     }
     if (options?.expiration) {
       this.expiration = options.expiration
@@ -85,7 +89,7 @@ export class Transaction {
    * @param operationName The name/type of the operation to add (e.g., 'transfer', 'vote', 'comment')
    * @param operationBody The operation data/body for the specified operation type
    * @returns Promise that resolves when the operation is added
-   * @throws Error if transaction creation fails or global properties cannot be retrieved
+   * @throws Error if the transaction is already signed, or global properties cannot be retrieved
    */
   async addOperation<O extends OperationName>(
     operationName: O,
@@ -93,6 +97,9 @@ export class Transaction {
   ): Promise<void> {
     if (!this.transaction) {
       await this.createTransaction(this.expiration)
+    }
+    if (this.transaction!.signatures.length) {
+      throw new Error('Cannot add an operation to a signed transaction; create a new Transaction')
     }
     this.transaction!.operations.push([operationName, withChainTimes(operationName, operationBody)])
   }
@@ -102,37 +109,41 @@ export class Transaction {
    * For multi-signature, you can sign with all keys at once or sign individually by calling this method multiple times.
    * @param keys Single PrivateKey or array of PrivateKeys to sign the transaction with
    * @returns The signed transaction
-   * @throws Error if no transaction exists to sign
+   * @throws Error if no transaction exists to sign, or its text has characters nodes cannot read
    */
   sign(keys: PrivateKey | PrivateKey[]): TransactionType {
     if (!this.transaction) {
       throw new Error('First create a transaction by .addOperation()')
     }
-    if (this.transaction) {
-      const { digest, txId } = this.digest()
-      if (!Array.isArray(keys)) {
-        keys = [keys]
-      }
-      for (const key of keys) {
-        const signature = key.sign(digest)
-        this.transaction.signatures.push(signature.customToString())
-      }
-      this.txId = txId
-      return this.transaction
-    } else {
-      throw new Error('No transaction to sign')
+    // Nodes misread the \b, \f, and \u escapes, so they would check the signature against other text
+    const json = JSON.stringify(this.transaction).replaceAll('\\\\', '') // escaped backslashes are fine
+    if (/\\[bfu]/.test(json)) {
+      throw new Error('Hive nodes cannot read control characters or half of an emoji; remove them')
     }
+    const { digest } = this.digest()
+    // Sign with every key before adding any signature, so a bad key changes nothing
+    const signatures = (Array.isArray(keys) ? keys : [keys]).map((key) =>
+      key.sign(digest).customToString()
+    )
+    this.transaction.signatures.push(...signatures)
+    return this.transaction
   }
 
   /**
    * Broadcasts the signed transaction to the Hive network.
    * Automatically handles retries and duplicate transaction detection.
+   * `RPCError` means the chain rejected the transaction, except "Duplicate transaction check failed":
+   * then a transaction with this exact id was accepted before. If you are resending a saved
+   * transaction, it went through; call `checkStatus()` and do not pay again.
+   * Any other error from sending means the outcome is unknown: call `checkStatus()` or broadcast this
+   * same object again, and do not build a new transaction before this one has expired.
    * @param checkStatus By default (false) the transaction is not guaranteed to be included in a block.
    * For example the transaction can expire while waiting in mempool.
    * If you pass true here, the function will wait for the transaction to be either included or dropped
    * before returning a result.
    * @returns Promise resolving to broadcast result
-   * @throws Error if no transaction exists or transaction is not signed or transaction got rejected
+   * @throws RPCError if the chain rejected the transaction, or already has it (see above)
+   * @throws Error if there is no signed transaction, or the outcome is unknown (see `cause`)
    */
   async broadcast(checkStatus = false): Promise<BroadcastResult> {
     if (!this.transaction) {
@@ -145,40 +156,53 @@ export class Transaction {
         'Attempted to broadcast a transaction with no signatures. Sign using .sign(keys)'
       )
     }
+    const tx_id = this.digest().txId
+    let attempts = 0
     try {
-      await callRPC('condenser_api.broadcast_transaction', [this.transaction])
-    } catch (e) {
-      if (e instanceof RPCError && e.message.includes('Duplicate transaction check failed')) {
-        // ignore duplicate transaction error as this can happen when we retry the broadcast
-      } else {
-        throw e
+      await withRPCFailover((node) => {
+        attempts++
+        return jsonRPCCall(node, 'condenser_api.broadcast_transaction', [this.transaction])
+      }, config.retry)
+    } catch (cause) {
+      const answered = cause instanceof RPCError && !isNodeFault(cause)
+      // An earlier attempt may have delivered it, then this answer does not tell the outcome
+      const resent = attempts > 1 || this.sentTxId === tx_id
+      if (!attempts || (answered && !resent)) {
+        throw cause
+      }
+      this.sentTxId = tx_id
+      if (!answered || !cause.message.includes('Duplicate transaction check failed')) {
+        throw new Error(
+          `Outcome of transaction ${tx_id} is unknown: it may be on the chain. Use .checkStatus() or .broadcast() again before building a new one. Last answer: ${(cause as Error).message}`,
+          { cause }
+        )
       }
     }
-    if (!this.txId) {
-      this.txId = this.digest().txId
-    }
+    this.sentTxId = tx_id
     if (!checkStatus) {
-      return { tx_id: this.txId, status: 'unknown' }
+      return { tx_id, status: 'unknown' }
     }
-    // Time left until expiration on the chain's clock; the local clock may be off
-    const { time } = await cachedRPC('condenser_api.get_dynamic_global_properties')
-    const deadline = Date.now() + chainTime(this.transaction.expiration) - chainTime(time)
-    await sleep(1000)
-    let status = await this.checkStatus()
-    let i = 1
-    while (
-      status?.status !== 'within_irreversible_block' &&
-      status?.status !== 'expired_irreversible' &&
-      status?.status !== 'too_old'
-    ) {
-      await sleep(1000 + i * 300)
-      status = await this.checkStatus()
-      i++
-      if (Date.now() >= deadline) {
-        return { tx_id: this.txId, status: 'unknown' }
+    // The node has accepted it, so an error from here on must not look like a failed broadcast
+    try {
+      // Time left until expiration on the chain's clock; the local clock may be off
+      const { time } = await cachedRPC('condenser_api.get_dynamic_global_properties')
+      const deadline =
+        Date.now() + chainTime(this.transaction.expiration) - chainTime(time) + EXPIRY_GRACE
+      for (let i = 0; Date.now() < deadline; i++) {
+        await sleep(1000 + i * 300)
+        const { status } = await this.checkStatus()
+        if (
+          status === 'within_irreversible_block' ||
+          status === 'expired_irreversible' ||
+          status === 'too_old'
+        ) {
+          return { tx_id, status }
+        }
       }
+    } catch {
+      // fall through to 'unknown'
     }
-    return { tx_id: this.txId, status: status.status }
+    return { tx_id, status: 'unknown' }
   }
 
   /**
@@ -228,11 +252,8 @@ export class Transaction {
 
   /** Get status of this transaction. Usually called internally after broadcasting. */
   async checkStatus(): Promise<TransactionStatus> {
-    if (!this.txId) {
-      this.txId = this.digest().txId
-    }
     return callRPC('transaction_status_api.find_transaction', {
-      transaction_id: this.txId,
+      transaction_id: this.digest().txId,
       expiration: this.transaction?.expiration
     })
   }
@@ -249,7 +270,8 @@ export class Transaction {
     const refBlockPrefix = Number(new Uint32Array(bytes.buffer, bytes.byteOffset + 4, 1)[0])
     // From chain time, so a wrong local clock cannot make the transaction expired on arrival
     const expirationIso = new Date(chainTime(props.time) + expiration).toISOString().slice(0, -5)
-    this.transaction = {
+    // A concurrent addOperation may have created it while we waited
+    this.transaction ??= {
       expiration: expirationIso,
       extensions: [],
       operations: [],

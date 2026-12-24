@@ -18,6 +18,13 @@ export class RPCError extends Error {
   }
 }
 
+// shortcut: hived, Drone, and jussi mark these only by their text; extend it if a proxy adds one
+const NODE_FAULT =
+  /database lock|could not find api|unable to (send|map) request to endpoint|received an invalid response|unable to parse endpoint data|upstream (backend|response)|too many expensive requests|re(quest|sponse) timeout|internal (server )?error|unknown (exception|error)/i
+
+/** True if the error is about the node that answered, not about the request */
+export const isNodeFault = (e: RPCError): boolean => NODE_FAULT.test(e.message)
+
 const post = async (url: string, body: unknown, timeout: number): Promise<unknown> => {
   const res = await fetch(url, {
     method: 'POST',
@@ -38,29 +45,23 @@ const readResult = (response: CallResponse | undefined, id: number) => {
   }
   if ('error' in response) {
     const e = response.error
-    if (
-      'message' in e &&
-      'code' in e &&
-      !e.message.toLowerCase().includes('Unable to send request to endpoint'.toLowerCase())
-    ) {
+    if ('message' in e && 'code' in e) {
       throw new RPCError(e)
     }
-    throw response.error
   }
-  // No result and no error?
-  throw response
+  throw new Error(`Invalid JSON-RPC response: ${JSON.stringify(response)}`)
 }
 
 /** shoudRetry is false by default - i.e. no retry
  * on true, retry one more time
  */
-const jsonRPCCall = async (
+export const jsonRPCCall = async <T>(
   url: string,
   method: string,
   params: any,
   timeout = config.timeout,
   shouldRetry = false
-) => {
+): Promise<T> => {
   const id = Math.floor(Math.random() * 100_000_000)
   try {
     const response = await post(url, { jsonrpc: '2.0', method, params, id }, timeout)
@@ -97,7 +98,7 @@ const jsonRPCBatch = async (
 }
 
 /** Sends `request` to the current node, moving to the next node on network or node failure */
-const withRPCFailover = async <T>(request: (node: string) => Promise<T>, retry: number) => {
+export const withRPCFailover = async <T>(request: (node: string) => Promise<T>, retry: number) => {
   if (!Array.isArray(config.nodes)) {
     throw new Error('config.nodes is not an array')
   }
@@ -105,8 +106,8 @@ const withRPCFailover = async <T>(request: (node: string) => Promise<T>, retry: 
     try {
       return await request(config.nodes[rpcIndex])
     } catch (e) {
-      // RPC errors come from the chain; another node would give the same answer
-      if (e instanceof RPCError || tries >= retry) {
+      // Another node would give the same answer, unless the fault is this node's own
+      if ((e instanceof RPCError && !isNodeFault(e)) || tries >= retry) {
         throw e
       }
       changeRPCNode()
@@ -145,7 +146,7 @@ export const callRPC = async <T = any>(
   timeout = config.timeout,
   retry = config.retry
 ): Promise<T> => {
-  return withRPCFailover((node) => jsonRPCCall(node, method, params, timeout), retry)
+  return withRPCFailover((node) => jsonRPCCall<T>(node, method, params, timeout), retry)
 }
 
 /**
@@ -320,7 +321,7 @@ export const callWithQuorum = async <T = any>(
     // Launch batch calls in parallel
     for (let i = 0; i < batchNodes.length; i++) {
       promises.push(
-        jsonRPCCall(batchNodes[i], method, params, undefined, true)
+        jsonRPCCall<T>(batchNodes[i], method, params, undefined, true)
           .then((data) => batchResults.push(data))
           .catch(() => {})
       )
