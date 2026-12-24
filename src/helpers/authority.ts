@@ -1,5 +1,6 @@
 import { AccountUpdate2Operation, Authority } from '../types.js'
 import { fetchAccount } from './cachedRPC.js'
+import { callRPC } from './call.js'
 
 /** Account fields used for authorities, from `get_accounts` or `find_accounts` */
 export interface AuthorityAccount {
@@ -28,6 +29,9 @@ export const hasAccountAuthority = async (
 /**
  * Builds the `account_update2` that lets `app` sign for `account` with `role`.
  * `weight` defaults to the threshold, so the app can sign alone. Sign it with the active key.
+ *
+ * The operation replaces the whole authority. To make several changes at once, pass
+ * `{ ...account, [role]: op[1][role] }` to the next call and add only the last operation.
  */
 export const grantAccountAuthority = async (
   account: string | AuthorityAccount,
@@ -35,7 +39,7 @@ export const grantAccountAuthority = async (
   role: AppRole = 'posting',
   weight?: number
 ) => {
-  const acc = await fetchAccount(account)
+  const acc = await fetchAccount(account, callRPC)
   const authority = acc[role]
   const others = authority.account_auths.filter(([name]) => name !== app)
   return updateAuthority(acc.name, role, {
@@ -47,13 +51,14 @@ export const grantAccountAuthority = async (
 /**
  * Builds the `account_update2` that removes `app` from the `role` authority of `account`.
  * Throws if the remaining weights could no longer reach the threshold. Sign it with the active key.
+ * It replaces the whole authority; for several changes at once, see `grantAccountAuthority`.
  */
 export const revokeAccountAuthority = async (
   account: string | AuthorityAccount,
   app: string,
   role: AppRole = 'posting'
 ) => {
-  const acc = await fetchAccount(account)
+  const acc = await fetchAccount(account, callRPC)
   const authority = acc[role]
   const account_auths = authority.account_auths.filter(([name]) => name !== app)
   const total = [...account_auths, ...authority.key_auths].reduce((sum, [, w]) => sum + w, 0)

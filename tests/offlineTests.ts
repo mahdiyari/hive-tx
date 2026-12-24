@@ -812,6 +812,50 @@ export const offlineTests = async () => {
     )
   })
 
+  console.log('Testing app authorities...')
+
+  await runTest('A change right after a revoke does not restore the revoked app', () => {
+    const { owner, active, posting, memo_key } = utils.generateKeys('alice', 'P5Kexample')
+    const account: utils.AuthorityAccount = {
+      name: 'alice',
+      owner,
+      active,
+      posting: {
+        ...posting,
+        account_auths: [
+          ['bad.app', 1],
+          ['old.app', 1]
+        ]
+      },
+      memo_key
+    }
+    const apps = (op: Awaited<ReturnType<typeof utils.grantAccountAuthority>>) =>
+      op[1].posting?.account_auths.map(([name]) => name).join()
+    return withNodes(
+      () => ({ result: [account] }),
+      async () => {
+        await utils.hasAccountAuthority('alice', 'bad.app') // caches the account
+        const revoke = await utils.revokeAccountAuthority('alice', 'bad.app')
+        const { posting: revoked } = revoke[1]
+        if (!revoked) return false
+        account.posting = revoked // the chain applies it
+        const grant = await utils.grantAccountAuthority('alice', 'new.app')
+        const nextRevoke = await utils.revokeAccountAuthority('alice', 'old.app')
+        // The documented way to make several changes in one operation
+        const first = await utils.revokeAccountAuthority(account, 'old.app')
+        const { posting: changed } = first[1]
+        if (!changed) return false
+        const second = await utils.grantAccountAuthority(
+          { ...account, posting: changed },
+          'new.app'
+        )
+        return (
+          apps(grant) === 'new.app,old.app' && apps(nextRevoke) === '' && apps(second) === 'new.app'
+        )
+      }
+    )
+  })
+
   console.log(`\nOffline tests completed: ${passedTests}/${totalTests} passed\n`)
   if (passedTests !== totalTests) {
     throw new Error(`${totalTests - passedTests} offline test(s) failed`)
