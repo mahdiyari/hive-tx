@@ -93,7 +93,7 @@ def page(pid: str, title: str, kicker: str, lead: str, body: str) -> str:
   <a class="skip" href="#main">Skip to content</a>
   <header class="top">
     <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
-    <a class="brand" href="index.html">hive-tx <small>v7</small></a>
+    <a class="brand" href="index.html">hive-tx <small>v8</small></a>
     <div class="top-actions">
       <button class="theme-btn" type="button" data-theme-toggle>Light</button>
       <a class="pill" href="https://github.com/mahdiyari/hive-tx">GitHub</a>
@@ -177,11 +177,11 @@ PAGES["install"] = (
 <p>CommonJS:</p>
 <pre><code>const { Transaction, PrivateKey, callRPC } = require('hive-tx')</code></pre>
 <h2>Browser</h2>
-<p>Load the ESM build from a CDN:</p>
+<p>Serve <code>dist/index.mjs</code> from the npm package beside your HTML file. From a checkout, run <code>npm ci &amp;&amp; npm run build</code> to create it.</p>
 <pre><code>&lt;script type="module"&gt;
-  import { Transaction, PrivateKey } from
-    'https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs'
+  import { Transaction, PrivateKey } from './index.mjs'
 &lt;/script&gt;</code></pre>
+<p>Once v8 is published on npm, you can also import from <code>https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs</code>.</p>
 <h2>Package contents</h2>
 <table>
   <thead><tr><th>File</th><th>Use</th></tr></thead>
@@ -438,9 +438,9 @@ tx.sign(PrivateKey.from('5J...signing-key'))
 await tx.broadcast()</code></pre>
 <p><code>key</code> is required and must be the witness's current signing public key; the chain checks it. Sign with the matching private signing key.</p>
 <h2>Browser</h2>
+<p>Serve <a href="install.html">the ESM build</a> beside your HTML file.</p>
 <pre><code>&lt;script type="module"&gt;
-  import { PrivateKey } from
-    'https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs'
+  import { PrivateKey } from './index.mjs'
   const pub = PrivateKey.fromLogin('alice', 'x', 'posting').createPublic()
   console.log(pub.toString())
 &lt;/script&gt;</code></pre>

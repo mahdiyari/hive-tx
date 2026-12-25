@@ -6,7 +6,7 @@
 [![npm downloads](https://img.shields.io/npm/dm/hive-tx.svg)](https://www.npmjs.com/package/hive-tx)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/mahdiyari/hive-tx/blob/master/LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7-blue.svg)](https://www.typescriptlang.org/)
-[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20-green.svg)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22-green.svg)](https://nodejs.org/)
 [![Bundlejs](https://deno.bundlejs.com/badge?q=hive-tx@latest)](https://bundlejs.com/?q=hive-tx@latest)
 
 Lightweight TypeScript SDK for the Hive blockchain. No runtime dependencies. Works in Node.js, browsers, workers, and serverless runtimes.
@@ -49,11 +49,15 @@ for await (const { block, op } of streamOperations()) {
 
 ## Browser
 
+Serve `dist/index.mjs` from the npm package beside your HTML file. From a checkout, run `npm ci && npm run build` to create it.
+
 ```html
 <script type="module">
-  import { Transaction, PrivateKey } from 'https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs'
+  import { Transaction, PrivateKey } from './index.mjs'
 </script>
 ```
+
+Once v8 is published on npm, you can also import from `https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs`.
 
 ## License
 
