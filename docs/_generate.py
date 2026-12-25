@@ -177,11 +177,11 @@ PAGES["install"] = (
 <p>CommonJS:</p>
 <pre><code>const { Transaction, PrivateKey, callRPC } = require('hive-tx')</code></pre>
 <h2>Browser</h2>
-<p>Serve <code>dist/index.mjs</code> from the npm package beside your HTML file. From a checkout, run <code>npm ci &amp;&amp; npm run build</code> to create it.</p>
+<p>Load the ESM build from a CDN:</p>
 <pre><code>&lt;script type="module"&gt;
-  import { Transaction, PrivateKey } from './index.mjs'
+  import { Transaction, PrivateKey } from
+    'https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs'
 &lt;/script&gt;</code></pre>
-<p>Once v8 is published on npm, you can also import from <code>https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs</code>.</p>
 <h2>Package contents</h2>
 <table>
   <thead><tr><th>File</th><th>Use</th></tr></thead>
@@ -438,9 +438,9 @@ tx.sign(PrivateKey.from('5J...signing-key'))
 await tx.broadcast()</code></pre>
 <p><code>key</code> is required and must be the witness's current signing public key; the chain checks it. Sign with the matching private signing key.</p>
 <h2>Browser</h2>
-<p>Serve <a href="install.html">the ESM build</a> beside your HTML file.</p>
 <pre><code>&lt;script type="module"&gt;
-  import { PrivateKey } from './index.mjs'
+  import { PrivateKey } from
+    'https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs'
   const pub = PrivateKey.fromLogin('alice', 'x', 'posting').createPublic()
   console.log(pub.toString())
 &lt;/script&gt;</code></pre>

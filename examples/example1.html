@@ -10,8 +10,7 @@
 
 <body>
   <script type="module">
-    // Run npm ci && npm run build, then serve the repository root over HTTP.
-    import { Transaction, PrivateKey, callRPC, config } from '../dist/index.mjs'
+    import { Transaction, PrivateKey, callRPC, config } from 'https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs'
 
     // change api
     config.nodes = ['https://rpc.mahdiyari.info']

@@ -49,15 +49,11 @@ for await (const { block, op } of streamOperations()) {
 
 ## Browser
 
-Serve `dist/index.mjs` from the npm package beside your HTML file. From a checkout, run `npm ci && npm run build` to create it.
-
 ```html
 <script type="module">
-  import { Transaction, PrivateKey } from './index.mjs'
+  import { Transaction, PrivateKey } from 'https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs'
 </script>
 ```
-
-Once v8 is published on npm, you can also import from `https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs`.
 
 ## License
 

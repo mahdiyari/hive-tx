@@ -229,9 +229,9 @@ tx.sign(PrivateKey.from('5J...signing-key'))
 await tx.broadcast()</code></pre>
 <p><code>key</code> is required and must be the witness's current signing public key; the chain checks it. Sign with the matching private signing key.</p>
 <h2>Browser</h2>
-<p>Serve <a href="install.html">the ESM build</a> beside your HTML file.</p>
 <pre><code class="language-xml">&lt;script type="module"&gt;
-  import { PrivateKey } from './index.mjs'
+  import { PrivateKey } from
+    'https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs'
   const pub = PrivateKey.fromLogin('alice', 'x', 'posting').createPublic()
   console.log(pub.toString())
 &lt;/script&gt;</code></pre>
