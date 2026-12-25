@@ -14,12 +14,7 @@ const UInt32Deserializer = (b: ByteBuffer) => {
   return b.readUint32()
 }
 
-const BinaryDeserializer = (b: ByteBuffer) => {
-  const len = <number>b.readVarint32()
-  const bCopy = b.copy(b.offset, b.offset + len)
-  b.skip(len)
-  return new Uint8Array(bCopy.toBuffer())
-}
+const BinaryDeserializer = (b: ByteBuffer) => fixedBuf(b, <number>b.readVarint32())
 
 const BufferDeserializer = (keyDeserializers: any) => (buf: Uint8Array) => {
   const obj: any = {}
@@ -38,13 +33,13 @@ const BufferDeserializer = (keyDeserializers: any) => (buf: Uint8Array) => {
 }
 
 function fixedBuf(b: ByteBuffer, len: number) {
-  if (!b) {
-    throw Error('No buffer found on first parameter')
-  } else {
-    const bCopy = b.copy(b.offset, b.offset + len)
-    b.skip(len)
-    return new Uint8Array(bCopy.toBuffer())
+  // The sender of a memo chooses `len`; without this check a tiny memo can claim gigabytes
+  if (len < 0 || len > b.limit - b.offset) {
+    throw new Error('Unexpected end of data')
   }
+  const bCopy = b.copy(b.offset, b.offset + len)
+  b.skip(len)
+  return new Uint8Array(bCopy.toBuffer())
 }
 
 const EncryptedMemoDeserializer = BufferDeserializer([

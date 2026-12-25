@@ -1,11 +1,13 @@
 import { AppliedOperation, Block } from '../types.js'
-import { callRPC, callRPCBatch } from './call.js'
+import { callRPC, callRPCBatch, currentRPCNode, skipRPCNode } from './call.js'
 import { sleep } from './sleep.js'
 
 /** Blocks fetched per request while catching up */
 const BATCH_SIZE = 20
 /** Wait between polls once caught up; Hive makes a block every 3s */
 const POLL_INTERVAL = 1000
+/** Polls without a new block before trying another node, about 30s */
+const STALL_POLLS = 30
 
 export interface StreamOptions {
   /** First block to stream. Default: the last irreversible block */
@@ -33,11 +35,25 @@ async function* followChain<T>(
   if (!Number.isInteger(next) || next < 1) {
     throw new Error('from must be a block number >= 1')
   }
+  let idlePolls = 0
+  let idleNode = 0
+  const waitForBlock = () => {
+    // A node stuck on an old block still answers, so failover does not notice it
+    idlePolls++
+    if (idlePolls % STALL_POLLS === 1) idleNode = currentRPCNode()
+    if (idlePolls % STALL_POLLS === 0) skipRPCNode(idleNode)
+    return sleep(POLL_INTERVAL)
+  }
   while (next <= to) {
     if (next > lib) {
-      await sleep(POLL_INTERVAL)
-      lib = (await callRPC('condenser_api.get_dynamic_global_properties'))
-        .last_irreversible_block_num
+      await waitForBlock()
+      const { last_irreversible_block_num } = await callRPC(
+        'condenser_api.get_dynamic_global_properties'
+      )
+      if (last_irreversible_block_num > lib) {
+        lib = last_irreversible_block_num
+        idlePolls = 0
+      }
       continue
     }
     const count = Math.min(Math.min(lib, to) - next + 1, BATCH_SIZE)
@@ -45,9 +61,10 @@ async function* followChain<T>(
     for (const result of results) {
       if (result === null) {
         // The node we hit is behind the one that reported `lib`; retry from here
-        await sleep(POLL_INTERVAL)
+        await waitForBlock()
         break
       }
+      idlePolls = 0
       yield [next++, result]
     }
   }

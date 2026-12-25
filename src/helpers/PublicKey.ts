@@ -4,8 +4,6 @@ import { config } from '../config.js'
 import { secp256k1 } from '@noble/curves/secp256k1.js'
 import { Signature } from './Signature.js'
 
-const DEFAULT_ADDRESS_PREFIX = config.address_prefix
-
 export class PublicKey {
   key: Uint8Array
   prefix: string
@@ -17,7 +15,7 @@ export class PublicKey {
    */
   constructor(key: Uint8Array, prefix?: string) {
     this.key = key
-    this.prefix = prefix ?? DEFAULT_ADDRESS_PREFIX
+    this.prefix = prefix ?? config.address_prefix
     // assert(secp256k1.publicKeyVerify(key), 'invalid public key')
   }
 
@@ -50,17 +48,19 @@ export class PublicKey {
    * @param message 32-byte message hash to verify
    * @param signature Signature to verify
    * @returns True if signature is valid, false otherwise
+   * @throws Error if message is not 32 bytes
    */
   verify(message: Uint8Array, signature: Signature | string): boolean {
-    if (typeof signature === 'string') {
-      signature = Signature.from(signature)
+    // noble would check only the first 32 bytes of anything longer
+    if (message.length !== 32) {
+      throw new Error('Expected a valid sha256 hash as message')
     }
-    // fromString does not check the length, and noble throws on a wrong one
-    if (this.key.length !== 33 && this.key.length !== 65) return false
-    return secp256k1.verify(signature.data, message, this.key, {
-      prehash: false,
-      format: 'compact'
-    })
+    try {
+      const { data } = typeof signature === 'string' ? Signature.from(signature) : signature
+      return secp256k1.verify(data, message, this.key, { prehash: false, format: 'compact' })
+    } catch {
+      return false // a malformed signature or key
+    }
   }
 
   /**
@@ -95,6 +95,10 @@ const encodePublic = (key: Uint8Array, prefix: string): string => {
 
 /** Decode bs58+ripemd160-checksum encoded public key. */
 const decodePublic = (encodedKey: string) => {
+  // Keys have 53 characters; decoding time grows with the square of the length
+  if (encodedKey.length > 60) {
+    throw new Error('Public key is too long')
+  }
   const prefix = encodedKey.slice(0, 3)
   encodedKey = encodedKey.slice(3)
   const buffer = decodeBase58(encodedKey)
@@ -102,6 +106,9 @@ const decodePublic = (encodedKey: string) => {
   const checksum = ripemd160(key).subarray(0, 4)
   if (checksum.some((byte, i) => byte !== buffer[key.length + i])) {
     throw new Error('Public key checksum mismatch')
+  }
+  if (key.length !== 33) {
+    throw new Error('Public key must be 33 bytes')
   }
   return { key: key as Uint8Array, prefix }
 }

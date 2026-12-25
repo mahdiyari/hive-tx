@@ -122,7 +122,8 @@ const operationSamples: { [key: string]: any } = {
   },
   custom_json: {
     required_auths: [],
-    required_posting_auths: ['testuser'],
+    // Out of order and repeated on purpose: nodes sign them sorted and unique
+    required_posting_auths: ['testuser', 'alice', 'testuser'],
     id: 'test_operation',
     json: '{"value": "test"}'
   },
@@ -333,7 +334,8 @@ const operationSamples: { [key: string]: any } = {
   },
   update_proposal_votes: {
     voter: 'bob',
-    proposal_ids: [1, 2, 3],
+    // addOperation sorts them; nodes reject any other order
+    proposal_ids: [10, 9, 1, 9],
     approve: true,
     // extensions omitted: nodes default it to []
   },

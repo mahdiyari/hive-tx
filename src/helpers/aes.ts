@@ -25,7 +25,7 @@ export const decrypt = (
 
 /**
  * @arg message - Encrypted or plain text message (see checksum)
- * @arg checksum - shared secret checksum (null to encrypt, non-null to decrypt)
+ * @arg checksum - shared secret checksum (undefined to encrypt, else decrypt)
  */
 const crypt = (
   privateKey: PrivateKey,
@@ -51,45 +51,15 @@ const crypt = (
   cbuf.append(check)
   cbuf.flip()
   const check32 = cbuf.readUint32()
-  if (checksum) {
+  if (checksum !== undefined) {
     if (check32 !== checksum) {
       throw new Error('Invalid key')
     }
-    message = cryptoJsDecrypt(message, tag, iv)
+    message = AESCBC(tag, iv).decrypt(message)
   } else {
-    message = cryptoJsEncrypt(message, tag, iv)
+    message = AESCBC(tag, iv).encrypt(message)
   }
   return { nonce: nonceL, message, checksum: check32 }
-}
-
-/**
- * This method does not use a checksum, the returned data must be validated some other way.
- * @arg {string|Uint8Array} ciphertext - binary format
- * @return {Uint8Array} the decrypted message
- */
-const cryptoJsDecrypt = (message: Uint8Array, tag: Uint8Array, iv: Uint8Array): Uint8Array => {
-  let messageBuffer = message
-  const decipher = AESCBC(tag, iv)
-  messageBuffer = decipher.decrypt(messageBuffer)
-  // return Uint8Array.from(messageBuffer)
-  return messageBuffer
-}
-
-/**
- * This method does not use a checksum, the returned data must be validated some other way.
- * @arg {string|Uint8Array} plaintext - binary format
- * @return {Uint8Array} binary
- */
-export const cryptoJsEncrypt = (
-  message: Uint8Array,
-  tag: Uint8Array,
-  iv: Uint8Array
-): Uint8Array => {
-  let messageBuffer = message
-  const cipher = AESCBC(tag, iv)
-  messageBuffer = cipher.encrypt(messageBuffer)
-  // return Uint8Array.from(messageBuffer)
-  return messageBuffer
 }
 
 /** @return {string} unique 64 bit unsigned number string.  Being time based,

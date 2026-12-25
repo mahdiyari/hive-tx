@@ -19,7 +19,7 @@ NAV = [
     ("Configuration", "config.html", "config"),
     ("Utilities", "utils.html", "utils"),
     ("Environments", "environments.html", "environments"),
-    ("Migration from v6", "migrate.html", "migrate"),
+    ("Migration", "migrate.html", "migrate"),
     ("API reference", "reference.html", "reference"),
 ]
 
@@ -93,7 +93,7 @@ def page(pid: str, title: str, kicker: str, lead: str, body: str) -> str:
   <a class="skip" href="#main">Skip to content</a>
   <header class="top">
     <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
-    <a class="brand" href="index.html">hive-tx <small>v7</small></a>
+    <a class="brand" href="index.html">hive-tx <small>v8</small></a>
     <div class="top-actions">
       <button class="theme-btn" type="button" data-theme-toggle>Light</button>
       <a class="pill" href="https://github.com/mahdiyari/hive-tx">GitHub</a>
@@ -129,7 +129,7 @@ PAGES["index"] = (
     "hive-tx is a lightweight TypeScript SDK for the Hive blockchain. It builds, signs, and broadcasts transactions, calls Hive APIs, and streams the chain.",
     """
 <div class="cards">
-  <a class="card" href="install.html"><h3>Install</h3><p>Node.js 20+, browsers, workers, and serverless runtimes.</p></a>
+  <a class="card" href="install.html"><h3>Install</h3><p>Node.js 22+, browsers, workers, and serverless runtimes.</p></a>
   <a class="card" href="start.html"><h3>Quick start</h3><p>Sign and broadcast your first vote.</p></a>
   <a class="card" href="examples.html"><h3>Examples</h3><p>Transfers, comments, memos, RPC, keys, and more.</p></a>
   <a class="card" href="reference.html"><h3>API reference</h3><p>Every export and its signature.</p></a>
@@ -148,7 +148,7 @@ PAGES["index"] = (
 <p>It runs in Node.js, browsers, workers, and serverless runtimes. The package ships ESM and CommonJS builds and has no runtime dependencies: the crypto code is bundled.</p>
 <h2>Requirements</h2>
 <ul>
-  <li>Node.js 20 or later, or a browser with ES2024 and <code>fetch</code>.</li>
+  <li>Node.js 22 or later, or a browser with ES2024 and <code>fetch</code>.</li>
   <li>A Hive account and the right private key for each operation.</li>
 </ul>
 <h2>Where to go next</h2>
@@ -168,7 +168,7 @@ PAGES["install"] = (
     "Add hive-tx to a Node.js project, or load the ESM file in a browser.",
     """
 <h2>Node.js</h2>
-<p>Node.js 20 or later is required.</p>
+<p>Node.js 22 or later is required.</p>
 <pre><code>npm install hive-tx</code></pre>
 <p>pnpm and yarn work too.</p>
 <h2>Import</h2>
@@ -180,7 +180,7 @@ PAGES["install"] = (
 <p>Load the ESM build from a CDN:</p>
 <pre><code>&lt;script type="module"&gt;
   import { Transaction, PrivateKey } from
-    'https://cdn.jsdelivr.net/npm/hive-tx@7/dist/index.mjs'
+    'https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs'
 &lt;/script&gt;</code></pre>
 <h2>Package contents</h2>
 <table>
@@ -341,12 +341,16 @@ console.log(result.status)
 try {
   await tx.broadcast()
 } catch (e) {
-  if (e instanceof RPCError) {
+  if (e instanceof RPCError && e.message.includes('Duplicate transaction check failed')) {
+    console.log('Already sent') // the chain has a transaction with this exact id
+  } else if (e instanceof RPCError) {
     console.log('Rejected by the chain:', e.message) // e.g. missing required posting authority
   } else {
-    throw e // every node failed
+    // Unknown outcome: it may be on the chain, so do not build a new transaction yet
+    console.log((await tx.checkStatus()).status)
   }
 }</code></pre>
+<p><a href="transactions.html">Transactions</a> explains when it is safe to pay again.</p>
 <h2>JSON-RPC</h2>
 <pre><code>import { callRPC } from 'hive-tx'
 
@@ -436,7 +440,7 @@ await tx.broadcast()</code></pre>
 <h2>Browser</h2>
 <pre><code>&lt;script type="module"&gt;
   import { PrivateKey } from
-    'https://cdn.jsdelivr.net/npm/hive-tx@7/dist/index.mjs'
+    'https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs'
   const pub = PrivateKey.fromLogin('alice', 'x', 'posting').createPublic()
   console.log(pub.toString())
 &lt;/script&gt;</code></pre>
@@ -463,8 +467,10 @@ const txLong = new Transaction({ expiration: 120_000 })</code></pre>
   amount: '1.000 HIVE',
   memo: 'payment'
 })</code></pre>
+<p>A missing field (other than <code>json_metadata</code>, <code>posting_json_metadata</code>, and <code>extensions</code>), a number out of range, or an amount without its exact decimals (<code>'1.000 HIVE'</code>, not <code>'1 HIVE'</code>) throws when the transaction is signed. Ids such as <code>orderid</code> and <code>requestid</code> go up to 4294967295, so <code>Date.now()</code> does not fit; use <code>Math.floor(Date.now() / 1000)</code>.</p>
 <h2>Sign</h2>
-<p><code>sign</code> takes one <code>PrivateKey</code> or an array, appends the signatures, and returns the transaction. Call <code>addOperation</code> first; signing an empty transaction throws.</p>
+<p><code>sign</code> takes one <code>PrivateKey</code> or an array, appends the signatures, and returns the transaction. Call <code>addOperation</code> first; signing an empty transaction throws. After signing, <code>addOperation</code> throws: create a new <code>Transaction</code> for the next operation.</p>
+<p><code>sign</code> also throws if a text field has a control character other than a tab or line break, or half of an emoji (cut with <code>slice</code>, for example), because nodes misread those.</p>
 <pre><code>tx.sign(privateKey)
 tx.sign([postingKey, activeKey])</code></pre>
 <h2>Broadcast</h2>
@@ -474,27 +480,40 @@ const confirmed = await tx.broadcast(true)</code></pre>
   <thead><tr><th>Argument</th><th>Returns when</th></tr></thead>
   <tbody>
     <tr><td><code>false</code> (default)</td><td>A node accepts the transaction. <code>status</code> is <code>unknown</code>.</td></tr>
-    <tr><td><code>true</code></td><td>The transaction is in an irreversible block, or it expired.</td></tr>
+    <tr><td><code>true</code></td><td>The transaction is in an irreversible block, or it expired, or its status could not be found.</td></tr>
   </tbody>
 </table>
-<p>Broadcasting an unsigned transaction throws. If a retry hits a duplicate-transaction error, the library ignores it, because the first attempt went through.</p>
+<p>Broadcasting an unsigned transaction throws. For payments, use <code>broadcast(true)</code>: a node that is stuck on an old block also accepts transactions, but never puts them in a block.</p>
 <h2>Errors</h2>
-<p>If the chain rejects the transaction, for example for a missing authority, too little RC, or an invalid operation, <code>broadcast</code> throws <code>RPCError</code> with the node's message. Network failures move on to the next node; when every retry fails, the last network error is thrown.</p>
+<p>If the chain rejects the transaction, for example for a missing authority, too little RC, or an invalid operation, <code>broadcast</code> throws <code>RPCError</code> with the node's message.</p>
+<p>One <code>RPCError</code> is not a rejection: "Duplicate transaction check failed" means a transaction with this exact id was already accepted. If you are resending a saved transaction, it went through; call <code>checkStatus()</code> and do not pay again. If you meant to pay twice, see <a href="#identical-payments">Identical payments</a>.</p>
+<p>Any other error from sending means the outcome is unknown. A node may have accepted the transaction before its reply was lost, so later answers, such as "expired", do not prove that it failed. The message ends with the last answer, and <code>cause</code> has the original error.</p>
 <pre><code>import { RPCError } from 'hive-tx'
 
 try {
   await tx.broadcast()
 } catch (e) {
-  if (e instanceof RPCError) console.log(e.message)
-  else throw e
+  if (!(e instanceof RPCError)) {
+    await tx.broadcast(true) // the same tx: it can only be applied once
+  } else if (e.message.includes('Duplicate transaction check failed')) {
+    console.log('Already sent:', (await tx.checkStatus()).status)
+  } else {
+    console.log('Rejected:', e.message)
+  }
 }</code></pre>
+<div class="callout caution">
+  <strong>Caution</strong>
+  After an unknown outcome, never build a new transaction for the same payment until <code>checkStatus()</code> returns <code>expired_irreversible</code>. Otherwise you can pay twice.
+</div>
+<h2 id="identical-payments">Identical payments</h2>
+<p>Two transactions with the same operations, built on the same block, have the same id, and the chain applies them once. The second <code>broadcast</code> then throws <code>RPCError</code> with "Duplicate transaction check failed". To pay the same amount to the same account twice, give each transfer its own memo or put both in one transaction. The library cannot always detect this: if the second broadcast had to retry, its duplicate error looks like its own first attempt, and it returns normally.</p>
 <h2>Check status</h2>
 <p><code>checkStatus</code> asks a node what happened to the transaction. <code>broadcast(true)</code> polls it for you.</p>
 <pre><code>const { status } = await tx.checkStatus()</code></pre>
 <table>
   <thead><tr><th>Status</th><th>Meaning</th></tr></thead>
   <tbody>
-    <tr><td><code>unknown</code></td><td>The node has no record of it. From <code>broadcast()</code>, it means the call did not wait.</td></tr>
+    <tr><td><code>unknown</code></td><td>The node has no record of it. From <code>broadcast()</code>, it means the call did not wait; from <code>broadcast(true)</code>, that no final status was found.</td></tr>
     <tr><td><code>within_mempool</code></td><td>Received, not in a block yet.</td></tr>
     <tr><td><code>within_reversible_block</code></td><td>In a block that is not irreversible yet.</td></tr>
     <tr><td><code>within_irreversible_block</code></td><td>In an irreversible block. Final.</td></tr>
@@ -503,7 +522,7 @@ try {
     <tr><td><code>too_old</code></td><td>Older than the node tracks.</td></tr>
   </tbody>
 </table>
-<p><code>broadcast(true)</code> only returns <code>within_irreversible_block</code>, <code>expired_irreversible</code>, <code>too_old</code>, or <code>unknown</code> if the wait reaches the expiration.</p>
+<p><code>broadcast(true)</code> only returns <code>within_irreversible_block</code>, <code>expired_irreversible</code>, <code>too_old</code>, or <code>unknown</code> if a node accepted the transaction but its status could not be read, or was still not final 30 seconds after the expiration.</p>
 <h2>Digest and transaction id</h2>
 <pre><code>const { digest, txId } = tx.digest()</code></pre>
 <p><code>digest</code> is the 32-byte hash that gets signed; use it to verify signatures. <code>txId</code> is the first 40 hex characters of the SHA-256 of the serialized transaction.</p>
@@ -532,11 +551,11 @@ const posting = PrivateKey.fromLogin('alice', 'master-password', 'posting')</cod
   <tbody>
     <tr><td><code>from</code></td><td>WIF string or 32-byte <code>Uint8Array</code></td><td>PrivateKey</td></tr>
     <tr><td><code>fromString</code></td><td>WIF string</td><td>PrivateKey</td></tr>
-    <tr><td><code>fromSeed</code></td><td>UTF-8 string, hex string, or bytes</td><td>Key from the SHA-256 of the seed</td></tr>
+    <tr><td><code>fromSeed</code></td><td>UTF-8 string, hex string, or bytes</td><td>Key from the SHA-256 of the seed. Text made only of hex digit pairs, such as <code>'123456'</code>, is read as hex.</td></tr>
     <tr><td><code>fromLogin</code></td><td>username, password, role</td><td>Hive login key for that role</td></tr>
     <tr><td><code>randomKey</code></td><td>none</td><td>New random key</td></tr>
     <tr><td><code>createPublic</code></td><td>optional prefix</td><td>PublicKey</td></tr>
-    <tr><td><code>sign</code></td><td>32-byte hash</td><td>Signature</td></tr>
+    <tr><td><code>sign</code></td><td>32-byte hash, else it throws</td><td>Signature</td></tr>
     <tr><td><code>toString</code></td><td>none</td><td>WIF string</td></tr>
     <tr><td><code>inspect</code></td><td>none</td><td>Masked WIF, safe to log</td></tr>
     <tr><td><code>getSharedSecret</code></td><td>PublicKey</td><td>64-byte secret, used for memo encryption</td></tr>
@@ -554,7 +573,7 @@ const ok = pub.verify(messageHash, signature)</code></pre>
   <thead><tr><th>Method</th><th>Does</th></tr></thead>
   <tbody>
     <tr><td><code>from</code> / <code>fromString</code></td><td>Parses a public key string. Throws if its checksum does not match, so a mistyped key is rejected.</td></tr>
-    <tr><td><code>verify</code></td><td>Returns true if the signature (object or hex) matches the 32-byte hash.</td></tr>
+    <tr><td><code>verify</code></td><td>Returns true if the signature (object or hex) matches the 32-byte hash, and false for a wrong or malformed signature. Throws if the hash is not 32 bytes.</td></tr>
     <tr><td><code>toString</code> / <code>toJSON</code></td><td>Returns the key string with its prefix.</td></tr>
   </tbody>
 </table>
@@ -590,9 +609,11 @@ const encrypted = Memo.encode(senderMemoKey, 'STM...recipient-memo-public-key', 
 <p>To encrypt by account name, use <code>encodeForAccount</code>; it looks up the recipient's memo key:</p>
 <pre><code>const encrypted = await Memo.encodeForAccount(senderMemoKey, 'bob', '#Hello')</code></pre>
 <p>Put the result in a transfer's <code>memo</code> field.</p>
+<p><code>encodeForAccount</code> trusts one node for the memo key, and a dishonest node could send its own to read the memo. If that matters, get the account with <a href="rpc.html"><code>callWithQuorum</code></a> and pass its <code>memo_key</code> to <code>Memo.encode</code>.</p>
 <h2>Decrypt</h2>
 <pre><code>const recipientMemoKey = PrivateKey.from('5J...recipient-memo-key')
 const text = Memo.decode(recipientMemoKey, encryptedMemo) // starts with '#'</code></pre>
+<p>It throws if the key is wrong or the memo is damaged, so catch errors when you read memos that others sent. Decoding time grows with the square of the length: memos on the chain are at most 2048 bytes, but limit the length yourself if memos come from elsewhere.</p>
 <div class="callout caution">
   <strong>Caution</strong>
   Memos use AES-CBC with a key shared between the two memo keys. The memo key is separate from the posting and active keys; do not use those to encrypt.
@@ -618,10 +639,10 @@ const props = await callRPC('condenser_api.get_dynamic_global_properties')</code
     <tr><td><code>method</code></td><td>required</td><td>API method name</td></tr>
     <tr><td><code>params</code></td><td><code>[]</code></td><td>Array or object</td></tr>
     <tr><td><code>timeout</code></td><td><code>config.timeout</code></td><td>Per request, in milliseconds</td></tr>
-    <tr><td><code>retry</code></td><td><code>config.retry</code></td><td>How many other nodes to try after a failure</td></tr>
+    <tr><td><code>retry</code></td><td><code>config.retry</code></td><td>How many more times to try after a failure</td></tr>
   </tbody>
 </table>
-<p>When a node times out or fails, the call moves to the next URL in <code>config.nodes</code>. A Hive <code>RPCError</code> is not retried, because every node would give the same answer. Method names are in the <a href="https://developers.hive.io/apidefinitions/">Hive API definitions</a>.</p>
+<p>When a node times out or fails, the call moves to the next URL in <code>config.nodes</code>. After every node has failed, it waits a second before the next round. A Hive <code>RPCError</code> is not retried, because every node would give the same answer, unless it reports a fault of that node, such as a busy database, a missing API, or a proxy error. Method names are in the <a href="https://developers.hive.io/apidefinitions/">Hive API definitions</a>.</p>
 <h2>callRPCBatch</h2>
 <p>Calls one method many times in a single JSON-RPC batch request. Pass one params entry per call; results come back in the same order. Failover, <code>timeout</code>, and <code>retry</code> work like <code>callRPC</code>. If any call in the batch fails with a Hive error, it throws <code>RPCError</code>.</p>
 <pre><code>import { callRPCBatch } from 'hive-tx'
@@ -633,7 +654,7 @@ const blocks = await callRPCBatch('condenser_api.get_block', [[1], [2], [3]])</c
 <pre><code>import { callWithQuorum } from 'hive-tx'
 
 const accounts = await callWithQuorum('condenser_api.get_accounts', [['alice']], 2)</code></pre>
-<p>The default quorum is 2, and it cannot exceed <code>config.nodes.length</code>.</p>
+<p>The default quorum is 2, and it cannot exceed <code>config.nodes.length</code>. Each node is asked once. If too few agree, it throws; when every node that answered returned an error, it throws an <code>RPCError</code> with that error.</p>
 <div class="callout note">
   <strong>Note</strong>
   Quorum compares results; it does not check head-block lag. Nodes a block apart can disagree on fast-changing data.
@@ -648,7 +669,7 @@ const balance = await callREST(
   { 'account-name': 'alice' }
 )</code></pre>
 <p>APIs: <code>balance</code>, <code>hafah</code>, <code>hafbe</code>, <code>hivemind</code>, <code>hivesense</code>, <code>reputation</code>, <code>nft-tracker</code>, <code>hafsql</code>, and <code>status</code>. TypeScript checks the endpoint, its parameters, and the response for each one.</p>
-<p>Fields named in the path, like <code>{account-name}</code>, fill the path; the rest become query parameters, and arrays repeat the key.</p>
+<p>Fields named in the path, like <code>{account-name}</code>, fill the path; the rest become query parameters, and arrays repeat the key. <code>undefined</code> values are left out.</p>
 <table>
   <thead><tr><th>Parameter</th><th>Default</th><th>Meaning</th></tr></thead>
   <tbody>
@@ -656,10 +677,10 @@ const balance = await callREST(
     <tr><td><code>endpoint</code></td><td>required</td><td>Endpoint path, with <code>{placeholders}</code></td></tr>
     <tr><td><code>params</code></td><td>none</td><td>Path and query values</td></tr>
     <tr><td><code>timeout</code></td><td><code>config.timeout</code></td><td>Per request, in milliseconds</td></tr>
-    <tr><td><code>retry</code></td><td><code>config.retry</code></td><td>How many other nodes to try after a failure</td></tr>
+    <tr><td><code>retry</code></td><td><code>config.retry</code></td><td>How many more times to try after a failure</td></tr>
   </tbody>
 </table>
-<p>Network errors, timeouts, and HTTP 5xx move to the next REST node. HTTP 404 throws at once without failover, because it usually means a wrong endpoint or parameter.</p>
+<p>HTTP 400, for example for an account that does not exist, throws at once with the node's message. Network errors, timeouts, and other HTTP errors move to the next REST node. HTTP 404 also does, because many nodes lack some APIs, such as <code>hafsql</code>; it throws once every node has answered 404, or once the retries run out if any node answered 404.</p>
 <h2>RPCError</h2>
 <p><code>RPCError</code> has <code>message</code>, <code>code</code>, and optional <code>data</code> from the node.</p>
 <pre><code>import { callRPC, RPCError } from 'hive-tx'
@@ -668,7 +689,7 @@ try {
   await callRPC('condenser_api.get_accounts', [['alice']])
 } catch (e) {
   if (e instanceof RPCError) console.log(e.code, e.message, e.data)
-  else throw e // every node failed
+  else throw e // no node could answer
 }</code></pre>
 <p>To follow new blocks and operations, see <a href="streams.html">Streams</a>.</p>
 """,
@@ -681,7 +702,7 @@ PAGES["streams"] = (
     "streamBlocks, streamBlockNumbers, and streamOperations follow the chain's irreversible blocks, in order, with no gaps or duplicates.",
     """
 <p>Streams read only irreversible blocks, so you never see a block that later disappears in a fork. Hive blocks become irreversible within seconds, so streams run close to real time.</p>
-<p>All three are async generators. They catch up on past blocks in batches of 20, then poll every second. <code>break</code> stops a stream. If every node fails, the stream throws.</p>
+<p>All three are async generators. They catch up on past blocks in batches of 20, then poll every second. <code>break</code> stops a stream. If every node fails, the stream throws. If a node keeps answering but has no new block for about 30 seconds, the stream moves to the next node.</p>
 <table>
   <thead><tr><th>Option</th><th>Default</th><th>Meaning</th></tr></thead>
   <tbody>
@@ -757,7 +778,7 @@ config.retry = 3</code></pre>
 <p>Calls go to the current node and move down the list on failure, wrapping around at the end; they stay on the node that worked. Put your preferred node first. For a testnet, set <code>chain_id</code>, <code>address_prefix</code>, and <code>nodes</code> to the testnet's values; changes apply to the next call and signature.</p>
 <div class="callout caution">
   <strong>Caution</strong>
-  <code>config</code> is global to the process. Set it once at startup; changing <code>config.nodes</code> while calls are in flight can send them to the wrong node.
+  <code>config</code> is global to the process. Set it once at startup; calls already in flight keep using the old node list.
 </div>
 """,
 )
@@ -782,7 +803,7 @@ await utils.getEffectiveVests('alice')  // own + received - delegated - this wee
 <pre><code>await utils.vestsToHP('1000.000000 VESTS')  // HIVE
 await utils.hpToVests(100)                  // VESTS
 utils.parseAsset('1.000 HIVE')              // { amount: 1, symbol: 'HIVE' }</code></pre>
-<p><code>parseAsset</code> also reads the <code>{ amount, precision, nai }</code> format of <code>database_api</code>.</p>
+<p><code>parseAsset</code> also reads the <code>{ amount, precision, nai }</code> format of <code>database_api</code>. The conversion helpers here and below take a number or an asset, and throw if the asset is in another currency.</p>
 <h2>Prices and interest</h2>
 <pre><code>await utils.hiveToHbd(10)          // HBD, at the witnesses' median price
 await utils.hbdToHive('10.000 HBD')
@@ -823,6 +844,18 @@ const tx = new Transaction()
 await tx.addOperation(...(await utils.grantAccountAuthority('alice', 'myapp')))
 // also: revokeAccountAuthority('alice', 'myapp')</code></pre>
 <p>An app counts only if its weight reaches the threshold, so it can sign alone. <code>grantAccountAuthority</code> gives it the threshold weight unless you pass one. <code>revokeAccountAuthority</code> throws if the authority could no longer sign afterwards.</p>
+<p>The operation replaces the whole authority, so two operations built from the same account undo each other: the second one brings a revoked app back. To make several changes at once, build each one on the result of the last, and add only the final operation:</p>
+<pre><code>import { callWithQuorum, utils } from 'hive-tx'
+
+const [account] = await callWithQuorum('condenser_api.get_accounts', [['alice']])
+const [, revoked] = await utils.revokeAccountAuthority(account, 'oldapp')
+const operation = await utils.grantAccountAuthority({ ...account, posting: revoked.posting }, 'newapp')
+await tx.addOperation(...operation)</code></pre>
+<p>In separate transactions, wait for the first with <code>broadcast(true)</code> before you build the second.</p>
+<div class="callout caution">
+  <strong>Caution</strong>
+  With an account name, these helpers trust one node, and the user signs whatever authority it returned. A dishonest node could add its own key. Pass an account from <code>callWithQuorum</code>, as above, always for the active authority.
+</div>
 <h2>Login signatures</h2>
 <p>To prove a user controls an account, have them sign a message with Hive Keychain's <code>requestSignBuffer</code>, Hivesigner, or <code>signMessage</code>, then check it on your server.</p>
 <pre><code>await utils.verifyMessage('alice', message, signature)            // posting key
@@ -830,7 +863,7 @@ await utils.verifyMessage('alice', message, signature, 'active')  // active key
 
 const signature = utils.signMessage(message, PrivateKey.from('5J...posting-key'))
 await utils.getKeyRole('alice', publicKey)  // 'owner' | 'active' | 'posting' | 'memo' | null</code></pre>
-<p>Keep the message on your server with a one-time value, and accept each signature once. The key must be able to sign alone for that authority. <code>getKeyRole</code> tells which role a key holds, for logins with a private key or a master password.</p>
+<p>Keep the message on your server with a one-time value, and accept each <strong>message</strong> once. Do not track used signatures instead: one signature can be written in several valid ways, so a copy could be used again. If the account comes from a request, check that it is a string: <code>verifyMessage</code> also takes an account object, and a client could send one that lists its own key. With a name, it trusts one node; pass an account from <code>callWithQuorum</code> where that matters. The key must be able to sign alone for that authority. <code>getKeyRole</code> tells which role a key holds, for logins with a private key or a master password.</p>
 <h2>Image uploads</h2>
 <p>images.hive.blog takes an image signed with the uploader's posting key. <code>signImage</code> makes that signature.</p>
 <pre><code>import { readFile } from 'node:fs/promises'
@@ -908,7 +941,7 @@ const history = await callRPC('condenser_api.get_account_history', [
 })
 const tx = new Transaction()
 await tx.addOperation(...operation)</code></pre>
-<p><code>key</code> is required and must be the witness's current signing public key. Sign with the matching private key.</p>
+<p><code>key</code> is required and must be the witness's current signing public key. Sign with the matching private key. Properties that are left out or <code>undefined</code> keep their current value.</p>
 """,
 )
 
@@ -926,7 +959,7 @@ PAGES["environments"] = (
 </ul>
 <p>Use 7.2.1 or later with CommonJS: the 7.2.0 CommonJS build is broken.</p>
 <h2>Node.js</h2>
-<p>Node.js 20 or later. The library uses the built-in <code>fetch</code> and <code>AbortSignal.timeout</code>.</p>
+<p>Node.js 22 or later. The library uses the built-in <code>fetch</code> and <code>AbortSignal.timeout</code>.</p>
 <h2>Browser and CDN</h2>
 <p>Load <code>dist/index.mjs</code>. It is a single file with the crypto code inside, so there are no extra chunks to fetch.</p>
 <h2>Serverless</h2>
@@ -946,10 +979,23 @@ test('derives a posting key', () => {
 
 PAGES["migrate"] = (
     "migrate",
-    "Migration from v6",
+    "Migration",
     "Reference",
-    "Version 7 is a TypeScript rewrite. Some names and units changed.",
+    "Version 8 refuses wrong input and reports broadcast outcomes precisely. Version 7 is a TypeScript rewrite.",
     """
+<h2>From v7 to v8</h2>
+<p>Valid calls and signed bytes are the same. These now behave differently:</p>
+<ul>
+  <li><strong>Node.js:</strong> version 22 or later is required.</li>
+  <li><strong>Broadcast:</strong> if a node may have accepted the transaction, <code>broadcast</code> throws an <code>Error</code> that says the outcome is unknown, not an <code>RPCError</code>. Sending the same transaction from a second object throws the chain's duplicate error. See <a href="transactions.html">Transactions</a>.</li>
+  <li><strong>Signing:</strong> missing fields, numbers out of range, amounts without exact decimals, and control characters throw. <code>addOperation</code> throws after <code>sign</code>.</li>
+  <li><strong>Keys:</strong> <code>sign</code> and <code>verify</code> throw unless they get a 32-byte hash.</li>
+  <li><strong>REST:</strong> <code>callREST</code> throws on every HTTP error instead of returning its body.</li>
+  <li><strong>Conversions:</strong> <code>hiveToHbd</code> and the others throw if the amount is in another currency.</li>
+  <li><strong>Operation names:</strong> in <code>utils.operations</code>, <code>sps_fund</code> is now <code>dhf_funding</code>, and <code>sps_convert</code> is now <code>dhf_conversion</code>, as nodes call them.</li>
+  <li><strong>Types:</strong> <code>key</code> is required in <code>WitnessProps</code>, <code>custom.data</code> is a hex string, and operations from streams are <code>ChainOperation</code>, with string amounts, keys, and dates.</li>
+</ul>
+<h2>From v6 to v7</h2>
 <table>
   <thead><tr><th>v6</th><th>v7</th></tr></thead>
   <tbody>
@@ -1021,6 +1067,7 @@ PAGES["reference"] = (
 
 import type {
   Operation,
+  ChainOperation,  // an Operation as nodes return it: assets, keys, and dates are strings
   OperationName,
   OperationBody,
   TransactionType,

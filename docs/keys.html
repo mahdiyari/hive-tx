@@ -28,7 +28,7 @@
   <a class="skip" href="#main">Skip to content</a>
   <header class="top">
     <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
-    <a class="brand" href="index.html">hive-tx <small>v7</small></a>
+    <a class="brand" href="index.html">hive-tx <small>v8</small></a>
     <div class="top-actions">
       <button class="theme-btn" type="button" data-theme-toggle>Light</button>
       <a class="pill" href="https://github.com/mahdiyari/hive-tx">GitHub</a>
@@ -51,7 +51,7 @@
 <a href="utils.html" data-page="utils">Utilities</a>
 <label>Reference</label>
 <a href="environments.html" data-page="environments">Environments</a>
-<a href="migrate.html" data-page="migrate">Migration from v6</a>
+<a href="migrate.html" data-page="migrate">Migration</a>
 <a href="reference.html" data-page="reference">API reference</a></aside>
     <main id="main">
       <article>
@@ -72,11 +72,11 @@ const posting = PrivateKey.fromLogin('alice', 'master-password', 'posting')</cod
   <tbody>
     <tr><td><code>from</code></td><td>WIF string or 32-byte <code>Uint8Array</code></td><td>PrivateKey</td></tr>
     <tr><td><code>fromString</code></td><td>WIF string</td><td>PrivateKey</td></tr>
-    <tr><td><code>fromSeed</code></td><td>UTF-8 string, hex string, or bytes</td><td>Key from the SHA-256 of the seed</td></tr>
+    <tr><td><code>fromSeed</code></td><td>UTF-8 string, hex string, or bytes</td><td>Key from the SHA-256 of the seed. Text made only of hex digit pairs, such as <code>'123456'</code>, is read as hex.</td></tr>
     <tr><td><code>fromLogin</code></td><td>username, password, role</td><td>Hive login key for that role</td></tr>
     <tr><td><code>randomKey</code></td><td>none</td><td>New random key</td></tr>
     <tr><td><code>createPublic</code></td><td>optional prefix</td><td>PublicKey</td></tr>
-    <tr><td><code>sign</code></td><td>32-byte hash</td><td>Signature</td></tr>
+    <tr><td><code>sign</code></td><td>32-byte hash, else it throws</td><td>Signature</td></tr>
     <tr><td><code>toString</code></td><td>none</td><td>WIF string</td></tr>
     <tr><td><code>inspect</code></td><td>none</td><td>Masked WIF, safe to log</td></tr>
     <tr><td><code>getSharedSecret</code></td><td>PublicKey</td><td>64-byte secret, used for memo encryption</td></tr>
@@ -94,7 +94,7 @@ const ok = pub.verify(messageHash, signature)</code></pre>
   <thead><tr><th>Method</th><th>Does</th></tr></thead>
   <tbody>
     <tr><td><code>from</code> / <code>fromString</code></td><td>Parses a public key string. Throws if its checksum does not match, so a mistyped key is rejected.</td></tr>
-    <tr><td><code>verify</code></td><td>Returns true if the signature (object or hex) matches the 32-byte hash.</td></tr>
+    <tr><td><code>verify</code></td><td>Returns true if the signature (object or hex) matches the 32-byte hash, and false for a wrong or malformed signature. Throws if the hash is not 32 bytes.</td></tr>
     <tr><td><code>toString</code> / <code>toJSON</code></td><td>Returns the key string with its prefix.</td></tr>
   </tbody>
 </table>

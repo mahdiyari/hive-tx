@@ -28,7 +28,7 @@
   <a class="skip" href="#main">Skip to content</a>
   <header class="top">
     <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
-    <a class="brand" href="index.html">hive-tx <small>v7</small></a>
+    <a class="brand" href="index.html">hive-tx <small>v8</small></a>
     <div class="top-actions">
       <button class="theme-btn" type="button" data-theme-toggle>Light</button>
       <a class="pill" href="https://github.com/mahdiyari/hive-tx">GitHub</a>
@@ -51,7 +51,7 @@
 <a href="utils.html" data-page="utils">Utilities</a>
 <label>Reference</label>
 <a href="environments.html" data-page="environments">Environments</a>
-<a href="migrate.html" data-page="migrate">Migration from v6</a>
+<a href="migrate.html" data-page="migrate">Migration</a>
 <a href="reference.html" data-page="reference">API reference</a></aside>
     <main id="main">
       <article>
@@ -132,12 +132,16 @@ console.log(result.status)
 try {
   await tx.broadcast()
 } catch (e) {
-  if (e instanceof RPCError) {
+  if (e instanceof RPCError && e.message.includes('Duplicate transaction check failed')) {
+    console.log('Already sent') // the chain has a transaction with this exact id
+  } else if (e instanceof RPCError) {
     console.log('Rejected by the chain:', e.message) // e.g. missing required posting authority
   } else {
-    throw e // every node failed
+    // Unknown outcome: it may be on the chain, so do not build a new transaction yet
+    console.log((await tx.checkStatus()).status)
   }
 }</code></pre>
+<p><a href="transactions.html">Transactions</a> explains when it is safe to pay again.</p>
 <h2>JSON-RPC</h2>
 <pre><code class="language-javascript">import { callRPC } from 'hive-tx'
 
@@ -227,7 +231,7 @@ await tx.broadcast()</code></pre>
 <h2>Browser</h2>
 <pre><code class="language-xml">&lt;script type="module"&gt;
   import { PrivateKey } from
-    'https://cdn.jsdelivr.net/npm/hive-tx@7/dist/index.mjs'
+    'https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs'
   const pub = PrivateKey.fromLogin('alice', 'x', 'posting').createPublic()
   console.log(pub.toString())
 &lt;/script&gt;</code></pre>

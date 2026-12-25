@@ -34,7 +34,8 @@ export interface WitnessProps {
   account_creation_fee?: Asset | string
   account_subsidy_budget?: number
   account_subsidy_decay?: number
-  key?: string | PublicKey
+  /** The witness's current signing key; the chain checks it */
+  key: string | PublicKey
   maximum_block_size?: number
   new_signing_key?: string | PublicKey | null
   hbd_exchange_rate?: Price
@@ -147,7 +148,8 @@ export interface CollateralizedConvertOperation {
 export interface CustomOperation {
   required_auths: string[]
   id: number
-  data: Uint8Array | string
+  /** Hex */
+  data: string
 }
 
 export interface CustomJsonOperation {
@@ -454,6 +456,16 @@ export type Operation =
   | ['update_proposal_votes', UpdateProposalVotesOperation]
   | ['remove_proposal', RemoveProposalOperation]
 
+/** `T` as nodes send it: assets, keys, and dates are strings */
+type FromChain<T> = T extends Asset | PublicKey | Date
+  ? string
+  : T extends object
+    ? { [K in keyof T]: FromChain<T[K]> }
+    : T
+
+/** An operation read from the chain, e.g. from a stream */
+export type ChainOperation = FromChain<Operation>
+
 // Extract operation names and body types for conditional typing
 export type OperationName = Operation[0]
 export type OperationBody<O extends OperationName> = Extract<Operation, [O, any]>[1]
@@ -515,14 +527,14 @@ export type Extension = [] | [string, any] | any[]
 export interface TransactionType {
   expiration: string
   extensions: Extension[]
-  operations: [OperationName, OperationBody<OperationName>][]
+  operations: Operation[]
   ref_block_num: number
   ref_block_prefix: number
   signatures: string[]
 }
 
 export interface BlockTransaction extends TransactionType {
-  operations: Operation[]
+  operations: ChainOperation[]
   transaction_id: string
   block_num: number
   transaction_num: number
@@ -539,7 +551,7 @@ export interface AppliedOperation {
   op_in_trx: number
   virtual_op: boolean
   timestamp: string
-  op: Operation | VirtualOperation
+  op: ChainOperation | VirtualOperation
 }
 
 export interface Block {

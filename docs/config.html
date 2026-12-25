@@ -28,7 +28,7 @@
   <a class="skip" href="#main">Skip to content</a>
   <header class="top">
     <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
-    <a class="brand" href="index.html">hive-tx <small>v7</small></a>
+    <a class="brand" href="index.html">hive-tx <small>v8</small></a>
     <div class="top-actions">
       <button class="theme-btn" type="button" data-theme-toggle>Light</button>
       <a class="pill" href="https://github.com/mahdiyari/hive-tx">GitHub</a>
@@ -51,7 +51,7 @@
 <a href="utils.html" data-page="utils">Utilities</a>
 <label>Reference</label>
 <a href="environments.html" data-page="environments">Environments</a>
-<a href="migrate.html" data-page="migrate">Migration from v6</a>
+<a href="migrate.html" data-page="migrate">Migration</a>
 <a href="reference.html" data-page="reference">API reference</a></aside>
     <main id="main">
       <article>
@@ -81,7 +81,7 @@ config.retry = 3</code></pre>
 <p>Calls go to the current node and move down the list on failure, wrapping around at the end; they stay on the node that worked. Put your preferred node first. For a testnet, set <code>chain_id</code>, <code>address_prefix</code>, and <code>nodes</code> to the testnet's values; changes apply to the next call and signature.</p>
 <div class="callout caution">
   <strong>Caution</strong>
-  <code>config</code> is global to the process. Set it once at startup; changing <code>config.nodes</code> while calls are in flight can send them to the wrong node.
+  <code>config</code> is global to the process. Set it once at startup; calls already in flight keep using the old node list.
 </div>
 
         <p class="footer-note">hive-tx is MIT licensed.</p>

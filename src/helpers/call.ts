@@ -1,8 +1,9 @@
 import { config } from '../config.js'
 import { APIMethods, APIPaths, CallResponse } from '../types.js'
+import { sleep } from './sleep.js'
 
-let rpcIndex = 0
-let restIndex = 0
+/** Index of the node in use in each list; all calls share it, so they stay on the node that worked */
+const current = { nodes: 0, restNodes: 0 }
 
 export class RPCError extends Error {
   name = 'RPCError'
@@ -18,10 +19,36 @@ export class RPCError extends Error {
   }
 }
 
-const post = async (url: string, body: unknown, timeout: number): Promise<unknown> => {
+// shortcut: hived, Drone, and jussi mark these only by their text; extend it if a proxy adds one
+const NODE_FAULT =
+  /database lock|could not find api|unable to (send|map) request to endpoint|received an invalid response|unable to parse endpoint data|upstream (backend|response)|too many expensive requests|re(quest|sponse) timeout|internal (server )?error|unknown (exception|error)/i
+
+/** True if the error is about the node that answered, not about the request */
+export const isNodeFault = (e: RPCError): boolean => NODE_FAULT.test(e.message)
+
+/** A REST node answered with an HTTP error */
+class HTTPError extends Error {
+  status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
+/** True if any other node would answer the same */
+const isFinal = (e: unknown) =>
+  e instanceof RPCError ? !isNodeFault(e) : e instanceof HTTPError && e.status === 400
+
+/** True if this node lacks the API, or the request is wrong; it is wrong if every node says so */
+const isUnsupported = (e: unknown) =>
+  e instanceof RPCError
+    ? /could not find api|unable to map request/i.test(e.message)
+    : e instanceof HTTPError && e.status === 404
+
+const post = async (url: string, body: string, timeout: number): Promise<unknown> => {
   const res = await fetch(url, {
     method: 'POST',
-    body: JSON.stringify(body),
+    body,
     headers: { 'Content-Type': 'application/json' },
     signal: AbortSignal.timeout(timeout)
   })
@@ -38,41 +65,20 @@ const readResult = (response: CallResponse | undefined, id: number) => {
   }
   if ('error' in response) {
     const e = response.error
-    if (
-      'message' in e &&
-      'code' in e &&
-      !e.message.toLowerCase().includes('Unable to send request to endpoint'.toLowerCase())
-    ) {
+    if ('message' in e && 'code' in e) {
       throw new RPCError(e)
     }
-    throw response.error
   }
-  // No result and no error?
-  throw response
+  throw new Error(`Invalid JSON-RPC response: ${JSON.stringify(response)}`)
 }
 
-/** shoudRetry is false by default - i.e. no retry
- * on true, retry one more time
- */
-const jsonRPCCall = async (
-  url: string,
-  method: string,
-  params: any,
-  timeout = config.timeout,
-  shouldRetry = false
-) => {
+/** Serialize once so every node receives the same request, even if the caller mutates params. */
+export const jsonRPCCall = <T>(method: string, params: unknown, timeout = config.timeout) => {
   const id = Math.floor(Math.random() * 100_000_000)
-  try {
-    const response = await post(url, { jsonrpc: '2.0', method, params, id }, timeout)
+  const body = JSON.stringify({ jsonrpc: '2.0', method, params, id })
+  return async (url: string): Promise<T> => {
+    const response = await post(url, body, timeout)
     return readResult(response as CallResponse, id)
-  } catch (e) {
-    if (e instanceof RPCError) {
-      throw e
-    }
-    if (shouldRetry) {
-      return jsonRPCCall(url, method, params, timeout, false)
-    }
-    throw e
   }
 }
 
@@ -84,7 +90,7 @@ const jsonRPCBatch = async (
   timeout: number
 ) => {
   const body = paramsList.map((params, id) => ({ jsonrpc: '2.0', method, params, id }))
-  const responses = await post(url, body, timeout)
+  const responses = await post(url, JSON.stringify(body), timeout)
   if (!Array.isArray(responses)) {
     throw new Error('JSONRPC batch request not supported')
   }
@@ -96,22 +102,55 @@ const jsonRPCBatch = async (
   )
 }
 
+/** Pause after every node has failed, so that a brief outage does not use up the retries */
+const ROUND_PAUSE = 1000
+
 /** Sends `request` to the current node, moving to the next node on network or node failure */
-const withRPCFailover = async <T>(request: (node: string) => Promise<T>, retry: number) => {
-  if (!Array.isArray(config.nodes)) {
-    throw new Error('config.nodes is not an array')
+export const withFailover = async <T>(
+  list: 'nodes' | 'restNodes',
+  request: (node: string) => Promise<T>,
+  retry: number
+): Promise<T> => {
+  const nodes = config[list]
+  if (!Array.isArray(nodes) || !nodes.length) {
+    throw new Error(`config.${list} is empty or not an array`)
   }
-  for (let tries = 0; ; tries++) {
+  // The list may have been replaced by a shorter one
+  let index = (current[list] %= nodes.length)
+  let unsupported = 0
+  let unsupportedError: unknown
+  for (let tries = 1; ; tries++) {
     try {
-      return await request(config.nodes[rpcIndex])
+      return await request(nodes[index])
     } catch (e) {
-      // RPC errors come from the chain; another node would give the same answer
-      if (e instanceof RPCError || tries >= retry) {
-        throw e
+      if (isFinal(e)) throw e
+      if (isUnsupported(e)) {
+        unsupported++
+        unsupportedError = e
+      } else {
+        unsupported = 0
       }
-      changeRPCNode()
+      if (unsupported === nodes.length || tries > retry) {
+        // It says more about the request than another node's outage
+        throw unsupportedError ?? e
+      }
+      const next = (index + 1) % nodes.length
+      // Unless another call that failed on the same node has already moved on
+      if (current[list] === index) current[list] = next
+      index = next
+      if (tries % nodes.length === 0) await sleep(ROUND_PAUSE)
     }
   }
+}
+
+export const currentRPCNode = () => current.nodes
+
+/**
+ * Makes later calls start at the node after `from`, for faults that only the caller can see.
+ * Does nothing if another call or stream has already moved on.
+ */
+export const skipRPCNode = (from: number) => {
+  if (current.nodes === from) current.nodes++
 }
 
 /**
@@ -145,7 +184,7 @@ export const callRPC = async <T = any>(
   timeout = config.timeout,
   retry = config.retry
 ): Promise<T> => {
-  return withRPCFailover((node) => jsonRPCCall(node, method, params, timeout), retry)
+  return withFailover('nodes', jsonRPCCall<T>(method, params, timeout), retry)
 }
 
 /**
@@ -165,7 +204,7 @@ export const callRPCBatch = async <T = any>(
   timeout = config.timeout,
   retry = config.retry
 ): Promise<T[]> => {
-  return withRPCFailover((node) => jsonRPCBatch(node, method, paramsList, timeout), retry)
+  return withFailover('nodes', (node) => jsonRPCBatch(node, method, paramsList, timeout), retry)
 }
 
 const apiMethods: Record<APIMethods, string> = {
@@ -250,12 +289,10 @@ export async function callREST<Api extends APIMethods, P extends keyof APIPaths[
   timeout = config.timeout,
   retry = config.retry
 ): Promise<GetResponse<SafeGet<APIPaths[Api][P]>>> {
-  if (!Array.isArray(config.restNodes)) {
-    throw new Error('config.restNodes is not an array')
-  }
   let path = endpoint as string
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(params || {})) {
+    if (value === undefined) continue
     if (path.includes(`{${key}}`)) {
       path = path.replace(`{${key}}`, encodeURIComponent(String(value)))
     } else if (Array.isArray(value)) {
@@ -264,29 +301,21 @@ export async function callREST<Api extends APIMethods, P extends keyof APIPaths[
       query.set(key, String(value))
     }
   }
-  const search = query.size ? `?${query}` : ''
-  for (let tries = 0; ; tries++) {
-    const url = config.restNodes[restIndex] + apiMethods[api] + path + search
-    let status = 0
-    try {
+  const search = query.toString()
+  return withFailover(
+    'restNodes',
+    async (node) => {
+      const url = node + apiMethods[api] + path + (search && `?${search}`)
       const response = await fetch(url, { signal: AbortSignal.timeout(timeout) })
-      status = response.status
-      if (status === 404) {
-        throw new Error('HTTP 404 - Hint: can happen on wrong params')
-      }
-      if (status >= 500) {
-        throw new Error(`HTTP ${status} from ${url}`)
+      if (!response.ok) {
+        const reason = (await response.text()).slice(0, 200)
+        throw new HTTPError(`HTTP ${response.status} from ${url}: ${reason}`, response.status)
       }
       // Trust the node's OpenAPI schema for the response shape
       return (await response.json()) as GetResponse<SafeGet<APIPaths[Api][P]>>
-    } catch (e) {
-      // A 404 means wrong params, not a bad node
-      if (status === 404 || tries >= retry) {
-        throw e
-      }
-      changeRESTNode()
-    }
-  }
+    },
+    retry
+  )
 }
 
 /**
@@ -308,10 +337,12 @@ export const callWithQuorum = async <T = any>(
     throw new Error('quorum > config.nodes.length')
   }
   // We call random nodes for better security
+  const request = jsonRPCCall<T>(method, params)
   const shuffleNodes = (arr: string[]) => [...arr].sort(() => Math.random() - 0.5)
   let allNodes = shuffleNodes(config.nodes)
   let currentBatchSize = Math.min(quorum, allNodes.length)
   let allResults: any[] = []
+  let rpcError: RPCError | undefined
   while (currentBatchSize > 0 && allNodes.length > 0) {
     // Take next batch of nodes
     const batchNodes = allNodes.splice(0, currentBatchSize)
@@ -320,21 +351,25 @@ export const callWithQuorum = async <T = any>(
     // Launch batch calls in parallel
     for (let i = 0; i < batchNodes.length; i++) {
       promises.push(
-        jsonRPCCall(batchNodes[i], method, params, undefined, true)
+        request(batchNodes[i])
           .then((data) => batchResults.push(data))
-          .catch(() => {})
+          .catch((e) => {
+            if (e instanceof RPCError) rpcError = e
+          })
       )
     }
     await Promise.all(promises)
     allResults.push(...batchResults)
     // Check for consensus in successful results
-    const consensusResult = findConsensus(allResults, quorum)
-    if (consensusResult) {
-      return consensusResult
+    const consensusGroup = findConsensus(allResults, quorum)
+    if (consensusGroup) {
+      return consensusGroup[0]
     }
     // Prepare next batch
     currentBatchSize = Math.min(quorum, allNodes.length)
     if (currentBatchSize === 0) {
+      // Without any result to compare, the nodes' own error says what is wrong
+      if (rpcError && !allResults.length) throw rpcError
       throw new Error('No more nodes available.')
     }
   }
@@ -350,20 +385,5 @@ function findConsensus(results: any[], quorum: number) {
     }
     resultGroups.get(key)!.push(result)
   }
-  const consensusGroup = Array.from(resultGroups.values()).find((group) => group.length >= quorum)
-  return consensusGroup ? consensusGroup[0] : null
-}
-
-const changeRPCNode = (newNodeIndex = rpcIndex + 1) => {
-  if (newNodeIndex > config.nodes.length - 1) {
-    newNodeIndex = 0
-  }
-  rpcIndex = newNodeIndex
-}
-
-const changeRESTNode = (newNodeIndex = restIndex + 1) => {
-  if (newNodeIndex > config.restNodes.length - 1) {
-    newNodeIndex = 0
-  }
-  restIndex = newNodeIndex
+  return Array.from(resultGroups.values()).find((group) => group.length >= quorum)
 }

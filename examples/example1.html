@@ -5,15 +5,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="X-UA-Compatible" content="ie=edge" />
-  <script type="module">
-    import { Transaction, PrivateKey, config } from 'https://cdn.jsdelivr.net/npm/hive-tx@7/dist/index.mjs'
-    window.hiveTx = hiveTx
-  </script>
   <title>Test hive-tx</title>
 </head>
 
 <body>
-  <script>
+  <script type="module">
+    import { Transaction, PrivateKey, callRPC, config } from 'https://cdn.jsdelivr.net/npm/hive-tx@8/dist/index.mjs'
+
     // change api
     config.nodes = ['https://rpc.mahdiyari.info']
     const myKey = '5JRaypasxMx1L97ZUX7YuC5Psb5EAbF821kkAGtBj7xCJFQcbLg'
@@ -39,8 +37,7 @@
       })
 
     // get accounts
-    hiveTx
-      .callRPC('condenser_api.get_accounts', [['mahdiyari']])
+    callRPC('condenser_api.get_accounts', [['mahdiyari']])
       .then(res => console.log('Get accounts:', res))
   </script>
 </body>
