@@ -45,10 +45,10 @@ const isUnsupported = (e: unknown) =>
     ? /could not find api|unable to map request/i.test(e.message)
     : e instanceof HTTPError && e.status === 404
 
-const post = async (url: string, body: unknown, timeout: number): Promise<unknown> => {
+const post = async (url: string, body: string, timeout: number): Promise<unknown> => {
   const res = await fetch(url, {
     method: 'POST',
-    body: JSON.stringify(body),
+    body,
     headers: { 'Content-Type': 'application/json' },
     signal: AbortSignal.timeout(timeout)
   })
@@ -72,15 +72,14 @@ const readResult = (response: CallResponse | undefined, id: number) => {
   throw new Error(`Invalid JSON-RPC response: ${JSON.stringify(response)}`)
 }
 
-export const jsonRPCCall = async <T>(
-  url: string,
-  method: string,
-  params: any,
-  timeout = config.timeout
-): Promise<T> => {
+/** Serialize once so every node receives the same request, even if the caller mutates params. */
+export const jsonRPCCall = <T>(method: string, params: unknown, timeout = config.timeout) => {
   const id = Math.floor(Math.random() * 100_000_000)
-  const response = await post(url, { jsonrpc: '2.0', method, params, id }, timeout)
-  return readResult(response as CallResponse, id)
+  const body = JSON.stringify({ jsonrpc: '2.0', method, params, id })
+  return async (url: string): Promise<T> => {
+    const response = await post(url, body, timeout)
+    return readResult(response as CallResponse, id)
+  }
 }
 
 /** Calls `method` once per entry of `paramsList` in one HTTP request; results keep that order */
@@ -91,7 +90,7 @@ const jsonRPCBatch = async (
   timeout: number
 ) => {
   const body = paramsList.map((params, id) => ({ jsonrpc: '2.0', method, params, id }))
-  const responses = await post(url, body, timeout)
+  const responses = await post(url, JSON.stringify(body), timeout)
   if (!Array.isArray(responses)) {
     throw new Error('JSONRPC batch request not supported')
   }
@@ -185,7 +184,7 @@ export const callRPC = async <T = any>(
   timeout = config.timeout,
   retry = config.retry
 ): Promise<T> => {
-  return withFailover('nodes', (node) => jsonRPCCall<T>(node, method, params, timeout), retry)
+  return withFailover('nodes', jsonRPCCall<T>(method, params, timeout), retry)
 }
 
 /**
@@ -338,6 +337,7 @@ export const callWithQuorum = async <T = any>(
     throw new Error('quorum > config.nodes.length')
   }
   // We call random nodes for better security
+  const request = jsonRPCCall<T>(method, params)
   const shuffleNodes = (arr: string[]) => [...arr].sort(() => Math.random() - 0.5)
   let allNodes = shuffleNodes(config.nodes)
   let currentBatchSize = Math.min(quorum, allNodes.length)
@@ -351,7 +351,7 @@ export const callWithQuorum = async <T = any>(
     // Launch batch calls in parallel
     for (let i = 0; i < batchNodes.length; i++) {
       promises.push(
-        jsonRPCCall<T>(batchNodes[i], method, params)
+        request(batchNodes[i])
           .then((data) => batchResults.push(data))
           .catch((e) => {
             if (e instanceof RPCError) rpcError = e

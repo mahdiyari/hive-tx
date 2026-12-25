@@ -175,6 +175,53 @@ export const offlineTests = async () => {
     )
   )
 
+  await runTest('A resend on the same object recovers from a lost broadcast reply', () =>
+    withNodes(
+      (_, count) => {
+        if (!count) throw new Error('reply lost')
+        return duplicate
+      },
+      async () => {
+        config.retry = 0
+        const tx = signedTransfer()
+        const { error } = await outcome(tx)
+        const resent = await tx.broadcast()
+        return (
+          !(error instanceof RPCError) &&
+          error?.message.includes('is unknown') === true &&
+          resent.tx_id === tx.digest().txId
+        )
+      }
+    )
+  )
+
+  await runTest('Retries and confirmation use the original signed transaction', () =>
+    withNodes(
+      ({ method }, count) => {
+        if (method === BROADCAST && !count) throw new Error('reply lost')
+        if (method === PROPS) return { result: props }
+        return { result: { status: 'within_irreversible_block' } }
+      },
+      async (calls) => {
+        const tx = signedTransfer()
+        const { txId } = tx.digest()
+        const { expiration } = tx.transaction!
+        const pending = tx.broadcast(true)
+        tx.transaction!.signatures.length = 0
+        tx.transaction = { ...rawTransaction(), expiration: '2029-12-31T23:59:00' }
+        tx.sign(testKey)
+        const result = await pending
+        const sends = calls.filter(({ method }) => method === BROADCAST)
+        return (
+          sends.length === 2 &&
+          isDeepStrictEqual(sends[0].params, sends[1].params) &&
+          isDeepStrictEqual(result, { tx_id: txId, status: 'within_irreversible_block' }) &&
+          isDeepStrictEqual(calls.at(-1)?.params, { transaction_id: txId, expiration })
+        )
+      }
+    )
+  )
+
   await runTest('broadcast() throws the chain error when the first node rejects', () =>
     withNodes(
       () => ({ error: 'missing required active authority' }),

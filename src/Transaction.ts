@@ -53,6 +53,12 @@ const toChainFormat = <O extends OperationName>(name: O, body: OperationBody<O>)
   return copy as OperationBody<O>
 }
 
+const findTransaction = (transaction_id: string, expiration: string) =>
+  callRPC<TransactionStatus>('transaction_status_api.find_transaction', {
+    transaction_id,
+    expiration
+  })
+
 /** An expiry becomes final only once a block past the expiration is irreversible */
 const EXPIRY_GRACE = 30_000
 
@@ -165,13 +171,15 @@ export class Transaction {
       )
     }
     const tx_id = this.digest().txId
+    const { expiration } = this.transaction
+    const send = jsonRPCCall('condenser_api.broadcast_transaction', [this.transaction])
     let attempts = 0
     try {
       await withFailover(
         'nodes',
         (node) => {
           attempts++
-          return jsonRPCCall(node, 'condenser_api.broadcast_transaction', [this.transaction])
+          return send(node)
         },
         config.retry
       )
@@ -198,11 +206,10 @@ export class Transaction {
     try {
       // Time left until expiration on the chain's clock; the local clock may be off
       const { time } = await cachedRPC('condenser_api.get_dynamic_global_properties')
-      const deadline =
-        Date.now() + chainTime(this.transaction.expiration) - chainTime(time) + EXPIRY_GRACE
+      const deadline = Date.now() + chainTime(expiration) - chainTime(time) + EXPIRY_GRACE
       for (let i = 0; Date.now() < deadline; i++) {
         await sleep(1000 + i * 300)
-        const { status } = await this.checkStatus()
+        const { status } = await findTransaction(tx_id, expiration)
         if (
           status === 'within_irreversible_block' ||
           status === 'expired_irreversible' ||
@@ -262,12 +269,9 @@ export class Transaction {
     return this.transaction
   }
 
-  /** Get status of this transaction. Usually called internally after broadcasting. */
+  /** Get the status of the current transaction. */
   async checkStatus(): Promise<TransactionStatus> {
-    return callRPC('transaction_status_api.find_transaction', {
-      transaction_id: this.digest().txId,
-      expiration: this.transaction?.expiration
-    })
+    return findTransaction(this.digest().txId, this.transaction!.expiration)
   }
 
   /**
