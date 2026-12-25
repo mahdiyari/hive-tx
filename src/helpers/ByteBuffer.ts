@@ -205,7 +205,9 @@ export class ByteBuffer {
     if (relative) offset = this.offset
     else offset = offset!
 
-    if (typeof value === 'number') value = BigInt(value)
+    value = BigInt(value)
+    if (BigInt.asIntN(64, value) !== value)
+      throw new RangeError('Signed 64-bit integer out of range')
 
     if (offset + 8 > this.buffer.byteLength) {
       this.ensureCapacity(offset + 8)
@@ -222,7 +224,9 @@ export class ByteBuffer {
     if (relative) offset = this.offset
     else offset = offset!
 
-    if (typeof value === 'number') value = BigInt(value)
+    value = BigInt(value)
+    if (BigInt.asUintN(64, value) !== value)
+      throw new RangeError('Unsigned 64-bit integer out of range')
 
     if (offset + 8 > this.buffer.byteLength) {
       this.ensureCapacity(offset + 8)

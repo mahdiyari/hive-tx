@@ -826,6 +826,33 @@ export const offlineTests = async () => {
     )
   })
 
+  await runTest('64-bit values at the limits serialize without wrapping', () => {
+    const fee = (account_creation_fee: string) =>
+      utils.buildWitnessSetProperties('alice', {
+        key: testKey.createPublic(),
+        account_creation_fee
+      })[1].props[0][1]
+    const proposal = (proposal_id: string) =>
+      digestOf('update_proposal', {
+        proposal_id,
+        creator: 'alice',
+        daily_pay: '1.000 HBD',
+        subject: 'hello',
+        permlink: 'post'
+      })
+    return (
+      fee('9223372036854775.807 HIVE').startsWith('ffffffffffffff7f') &&
+      fee('-9223372036854775.808 HIVE').startsWith('0000000000000080') &&
+      throws(() => fee('9223372036854775.808 HIVE'), 'out of range') &&
+      throws(() => fee('-9223372036854775.809 HIVE'), 'out of range') &&
+      throws(() => fee('18446744073709551.617 HIVE'), 'out of range') &&
+      isDigest(proposal('0')) &&
+      isDigest(proposal('18446744073709551615')) &&
+      proposal('-1').includes('out of range') &&
+      proposal('18446744073709551616').includes('out of range')
+    )
+  })
+
   await runTest('Auth lists and proposal ids are sorted and unique', async () => {
     const custom = (auths: string[]) => [
       digestOf('custom', { required_auths: auths, id: 1, data: '00' }),
